@@ -38,6 +38,10 @@ impl Layout {
         (n * self.scale).round() as i32
     }
 
+    fn panel(&self) -> Rect {
+        Rect::new(0, 0, self.area.w, self.area.h).grow(-self.px(20.0))
+    }
+
     fn card(&self, i: usize) -> Rect {
         let w = self.px(CARD_W);
         Rect::new(self.px(32.0) + (w + self.px(8.0)) * i as i32, self.px(42.0), w, self.px(CARD_H))
@@ -126,6 +130,7 @@ impl Card {
 
 #[derive(Default)]
 pub(super) struct Strip {
+    pub(super) frost: Option<Frost>,
     previews: Option<Previews>,
     surface: Option<Surface>,
     icons: Option<IconBrush>,
@@ -139,7 +144,8 @@ impl Strip {
         };
         let desk = wm.desk();
         // Use the current geometry, falling back to the active display only if the original was unplugged.
-        let screen = desk.monitors().iter().find(|m| m.id() == origin).unwrap_or_else(|| desk.here());
+        let monitor = desk.monitors().iter().position(|m| m.id() == origin).unwrap_or(desk.at());
+        let screen = &desk.monitors()[monitor];
         let pick = pick.min(order.len() - 1);
         let layout = Layout::new(screen.area, screen.scale, order.len(), pick);
         let mut cards: Vec<_> =
@@ -155,10 +161,16 @@ impl Strip {
             previews.update(&mut cards, &layout);
         }
         let a = layout.area;
+        // Sample the original monitor's wallpaper once, not on every Tab repeat.
+        let frost = self.frost.get_or_insert_with(|| {
+            let r = layout.panel().shift(a.x - screen.area.x, a.y - screen.area.y);
+            app.frost_panel(app.bar_on(monitor), r, r.y)
+        });
         let surface = self.surface.get_or_insert_with(|| Surface::new(Id::Tag, a, true));
         surface.resize(a.w, a.h);
         (surface.x, surface.y) = (a.x, a.y);
-        paint(&mut surface.canvas(), &mut app.kit.fonts, &app.script.theme, self.icons.as_mut(), &layout, &cards);
+        let finish = Finish { theme: &app.script.theme, frost, focus: wm.set.ring };
+        paint(&mut surface.canvas(), &mut app.kit.fonts, finish, self.icons.as_mut(), &layout, &cards);
         surface.present(Rect::new(0, 0, a.w, a.h));
         if let Some(previews) = &mut self.previews {
             previews.present(a);
@@ -358,10 +370,16 @@ fn text(c: &mut Canvas<'_>, fonts: &mut Fonts, text: &str, style: Style, r: Rect
     fonts.draw(c, &line, x, r.y as f32 + (r.h as f32 - line.height) / 2.0, color);
 }
 
+struct Finish<'a> {
+    theme: &'a Theme,
+    frost: &'a Frost,
+    focus: (Color, Color),
+}
+
 fn paint(
     c: &mut Canvas<'_>,
     fonts: &mut Fonts,
-    theme: &Theme,
+    Finish { theme, frost, focus }: Finish<'_>,
     mut icons: Option<&mut IconBrush>,
     layout: &Layout,
     cards: &[Card],
@@ -369,11 +387,10 @@ fn paint(
     let p = |n| layout.px(n);
     let scale = layout.scale;
     let color = |s| theme.color(s);
-    let panel = Rect::new(0, 0, c.w, c.h).grow(-p(20.0));
+    let panel = layout.panel();
     let radius = theme.number("panel_radius") * scale;
     c.cast(panel, radius, p(5.0), 7.0 * scale, 0.55);
-    c.fill(panel, radius, Color { a: 255, ..color("panel") });
-    c.outline(panel, radius, p(1.0).max(1), color("edge"), color("edge").fade(0.5));
+    glass::pane(c, panel, radius, frost, panel.x, panel.y, scale);
     let header = Rect::new(p(34.0), p(22.0), c.w - 2 * p(34.0), p(18.0));
     text(c, fonts, "Recent windows", Style::new(12.0 * scale, 600, false), header, color("dim"), Align::Start);
     text(
@@ -388,15 +405,13 @@ fn paint(
     for (i, card) in cards.iter().enumerate() {
         let r = layout.card(i);
         let on = layout.first + i == layout.pick;
-        let accent = color("accent");
-        let radius = 14.0 * scale;
-        c.fill(r, radius, color("fill"));
+        let radius = radius.min(14.0 * scale);
+        c.fill(r, radius, color(if on { "selected" } else { "fill" }));
         if on {
-            c.fill(r, radius, accent.fade(0.12));
-            c.outline(r, radius, p(2.0).max(1), accent, accent.fade(0.68));
+            c.focus(r, radius, p(2.0).max(1), focus);
         }
         let view = layout.preview(i);
-        c.fill(view, 7.0 * scale, color("glass"));
+        c.fill(view, radius * 0.5, color("glass").fade(0.5));
         let icon_at = if card.live {
             Rect::new(view.x, r.y + p(92.0), p(17.0), p(17.0))
         } else {
@@ -476,10 +491,21 @@ mod tests {
         let mut surface = Surface::new(Id::Tag, layout.area, false);
         let mut c = surface.canvas();
         let mut brush = IconBrush::new(layout.px(ICON));
-        paint(&mut c, &mut fonts, &script.theme, brush.as_mut(), &layout, &cards);
+        let panel = layout.panel();
+        let theme = &script.theme;
+        let wall = Wall::plain(Color::rgb(172, 114, 63));
+        let frost =
+            wall.frost(panel, (c.w, c.h), theme.color("panel"), theme.number("panel_light"), panel.y, SHEEN as i32);
+        let focus = (Color::rgb(126, 224, 192), Color::rgb(124, 184, 241));
+        paint(&mut c, &mut fonts, Finish { theme, frost: &frost, focus }, brush.as_mut(), &layout, &cards);
         let pixel = |x, y| c.px[(y * c.w + x) as usize];
         let (plain, picked) = (layout.card(2), layout.card(5 - layout.first));
-        assert_ne!(pixel(picked.x + picked.w / 2, picked.y), pixel(plain.x + plain.w / 2, plain.y));
+        for y in [picked.y, picked.bottom() - 1] {
+            let x = picked.x + picked.w / 2;
+            let expected = focus.0.mix(focus.1, 0.25 + 0.5 * (y - picked.y) as f32 / picked.h as f32).premul(255);
+            assert_eq!(pixel(x, y), expected);
+            assert_ne!(pixel(plain.x + plain.w / 2, y), expected);
+        }
         let title_top = picked.y + layout.px(95.0);
         let blank = pixel(picked.right() - layout.px(5.0), title_top);
         assert!(

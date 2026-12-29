@@ -60,6 +60,7 @@ impl App {
         if self.gaming && w.covered(w.desk().at()) || self.mode != Mode::Live {
             return;
         }
+        let focus = w.set.ring;
         let bar = self.here();
         self.close_panel();
         self.close_search();
@@ -68,7 +69,7 @@ impl App {
         let corner = (14.0 * k).round() as i32;
         let theme = &self.script.theme;
         let board = Board::new(area, theme.color("glass").mix(Color::rgb(0, 0, 0), 0.45), corner);
-        let ring = Ring::new(3, (theme.color("accent"), theme.color("violet")), true);
+        let ring = Ring::new(3, focus, true);
         let here = self.wm.as_ref().map_or(0, |w| w.desk().here().front());
         self.overview = Some(Overview {
             board,
@@ -331,6 +332,7 @@ impl App {
         self.deal_cards();
         let o = self.overview.as_mut().unwrap();
         o.ring.hide();
+        o.ring.recolor(self.wm.as_ref().unwrap().set.ring);
         o.settled = false;
         let pieces = pieces(o, None, false);
         o.board.lay(&pieces, 260.0);

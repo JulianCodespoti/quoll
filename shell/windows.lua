@@ -6,9 +6,8 @@ return {
   gaps_in = 6,
   gaps_out = 12,
   border = 2,
-  active = "accent", -- the border runs from this colour ...
-  active_to = "violet", -- ... to this one
-  inactive = "#22252f",
+  active = "accent", -- add active_to = "violet" for a gradient
+  inactive = "glass",
 
   desktop_icons = false, -- the dock and search replace them
 

@@ -1088,7 +1088,10 @@ impl App {
                 let r = Rect::new(i as i32 * (each + gap), 0, each, high);
                 let on = i == t.shown;
                 c.fill(r, 10.0 * k, theme.color("glass").fade(0.86));
-                c.fill(r, 10.0 * k, theme.color(if on { "fill_strong" } else { "fill" }));
+                c.fill(r, 10.0 * k, theme.color(if on { "selected" } else { "fill" }));
+                if on && *key == w.focused() {
+                    c.focus(r, 10.0 * k, k.round().max(1.0) as i32, w.set.ring);
+                }
                 let l = self.kit.fonts.fit(
                     &wnd::title(*key),
                     Style::new(11.0 * k, if on { 600 } else { 400 }, false),
@@ -2658,6 +2661,7 @@ impl App {
                         }
                         Note::Walls => {
                             self.load_walls();
+                            self.refresh_switcher();
                             self.preparing = self.preparing.saturating_sub(1);
                             if hub::peek("displays", "list").is_some() {
                                 crate::displays::look(false);

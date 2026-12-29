@@ -482,7 +482,17 @@ impl Wm {
 
     /// Takes new settings from an edited file.
     pub fn configure(&mut self, set: Settings) {
-        self.ring = Ring::new(set.gaps.border, set.ring, true);
+        if self.set.gaps.border != set.gaps.border {
+            self.ring = Ring::new(set.gaps.border, set.ring, true);
+        } else {
+            self.ring.recolor(set.ring);
+        }
+        self.landing.recolor(set.ring);
+        if self.set.quiet != set.quiet {
+            for &key in self.wins.keys() {
+                wnd::hairline(key, Some(set.quiet));
+            }
+        }
         self.desk.dress(set.look());
         self.set = set;
         self.cut_swatches();

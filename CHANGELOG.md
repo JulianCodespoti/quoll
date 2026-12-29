@@ -9,6 +9,8 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
   across workspaces and monitors. The shortcuts you already have stay the same.
 - With focus following the mouse, search, Alt+Tab, workspace shortcuts and new apps use the monitor under the
   pointer. Hovering gives a window the keyboard without raising it over other windows.
+- Alt+Tab uses the same wallpaper glass as search. The selected window and focus outlines follow the theme accent
+  together. Set `active_to = "violet"` in `windows.lua` to keep the previous gradient.
 
 ## [0.1.0] - 2026-12-29
 

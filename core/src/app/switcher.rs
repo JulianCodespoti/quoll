@@ -105,8 +105,9 @@ impl App {
         s.prune(|k| w.desk().has(k));
         if s.order.is_empty() {
             self.cancel_switcher();
-        } else if s.strip.is_some() {
-            // A window can be minimised or become a game without leaving the list.
+        } else if let Some(strip) = &mut s.strip {
+            // Display, wallpaper or theme changes can also change the glass under the list.
+            strip.frost = None;
             self.show_switcher();
         }
     }

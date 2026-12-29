@@ -27,6 +27,9 @@ Another accent, and calmer corners:
 return { accent = "#7ee0c0", panel_radius = 18 }
 ```
 
+The focused window, Alt+Tab selection and workspace overview share the accent. For a gradient, set
+`active = "accent", active_to = "violet"` in `windows.lua`. Both accept theme colour names or hex colours.
+
 Your terminal, a key given back to the programs, and one of your own:
 
 ```lua
