@@ -1,0 +1,14 @@
+# Built
+/target/
+/tileshell.exe
+/tileshellw.exe
+
+# Scratch: test runs, logs, moved-aside programs
+/.runtime/
+# Pictures from `tileshell widget` and `tileshell preview`
+/shots/
+# Measurements belong to one PC; docs/performance.md has the reference
+/bench/results/
+
+# Packed releases
+/dist/
