@@ -9,18 +9,20 @@ const DELAY: u32 = 150;
 pub(super) struct Switcher {
     order: Vec<Key>,
     pick: usize,
+    // The monitor that had keyboard focus on the first Tab, before the strip's delay.
+    origin: i32,
     strip: Option<Strip>,
 }
 
 impl Switcher {
-    fn choose(order: Vec<Key>, focus: Option<Key>, back: bool) -> Option<Self> {
+    fn choose(order: Vec<Key>, focus: Option<Key>, origin: i32, back: bool) -> Option<Self> {
         let first = *order.first()?;
         let here = Some(first) == focus;
         if here && order.len() == 1 {
             return None;
         }
         let pick = if back { order.len() - 1 } else { usize::from(here) };
-        Some(Self { order, pick, strip: None })
+        Some(Self { order, pick, origin, strip: None })
     }
 
     fn step(&mut self, back: bool) {
@@ -62,9 +64,10 @@ pub(super) fn binding(code: u32, run: &Run) -> Option<u32> {
 impl App {
     fn recent(&self, back: bool) -> Option<Switcher> {
         let desk = self.wm.as_ref()?.desk();
+        let origin = desk.monitors().get(desk.at())?.id();
         let mut order = desk.recent();
         order.retain(|&k| wnd::alive(k) && !wnd::hung(k));
-        Switcher::choose(order, desk.focus(), back)
+        Switcher::choose(order, desk.focus(), origin, back)
     }
 
     pub(super) fn switch_once(&mut self, back: bool) {
@@ -89,12 +92,10 @@ impl App {
 
     pub(super) fn show_switcher(&mut self) {
         let Some(mut s) = self.switcher.take() else { return };
-        if let Some(strip) = &mut s.strip {
-            strip.refresh(self, &s.order, s.pick);
-        } else {
+        if s.strip.is_none() {
             let _ = unsafe { KillTimer(Some(self.host), TIMER) };
-            s.strip = Some(Strip::show(self, &s.order, s.pick));
         }
+        s.strip.get_or_insert_default().refresh(self, s.origin, &s.order, s.pick);
         self.switcher = Some(s);
     }
 
@@ -140,23 +141,23 @@ mod tests {
 
     #[test]
     fn tab_starts_at_the_previous_window_and_wraps_both_ways() {
-        let mut s = Switcher::choose(vec![5, 3, 8], Some(5), false).unwrap();
+        let mut s = Switcher::choose(vec![5, 3, 8], Some(5), 0, false).unwrap();
         assert_eq!(s.order[s.pick], 3);
         s.step(true);
         s.step(true);
         assert_eq!(s.order[s.pick], 8);
         s.step(false);
         assert_eq!(s.order[s.pick], 5);
-        let s = Switcher::choose(vec![5, 3, 8], Some(5), true).unwrap();
+        let s = Switcher::choose(vec![5, 3, 8], Some(5), 0, true).unwrap();
         assert_eq!(s.order[s.pick], 8);
-        assert!(Switcher::choose(vec![5], Some(5), false).is_none());
-        let s = Switcher::choose(vec![5, 3], None, false).unwrap();
+        assert!(Switcher::choose(vec![5], Some(5), 0, false).is_none());
+        let s = Switcher::choose(vec![5, 3], None, 0, false).unwrap();
         assert_eq!(s.order[s.pick], 5);
     }
 
     #[test]
     fn closing_a_window_does_not_shuffle_the_survivors() {
-        let mut s = Switcher::choose(vec![7, 4, 8, 1], Some(7), false).unwrap();
+        let mut s = Switcher::choose(vec![7, 4, 8, 1], Some(7), 0, false).unwrap();
         s.step(false);
         s.prune(|k| k != 4);
         assert_eq!(s.order[s.pick], 8);

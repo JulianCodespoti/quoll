@@ -132,22 +132,14 @@ pub(super) struct Strip {
 }
 
 impl Strip {
-    pub(super) fn show(app: &mut App, order: &[Key], pick: usize) -> Self {
-        let mut strip = Self::default();
-        strip.refresh(app, order, pick);
-        strip
-    }
-
-    pub(super) fn refresh(&mut self, app: &mut App, order: &[Key], pick: usize) {
-        let Some((wm, screen)) = app
-            .wm
-            .as_ref()
-            .and_then(|wm| wm.desk().monitors().get(wm.desk().switcher_monitor()).map(|s| (wm, s)))
-            .filter(|_| app.mode == Mode::Live && !order.is_empty())
-        else {
+    pub(super) fn refresh(&mut self, app: &mut App, origin: i32, order: &[Key], pick: usize) {
+        let Some(wm) = app.wm.as_ref().filter(|_| app.mode == Mode::Live && !order.is_empty()) else {
             *self = Self::default();
             return;
         };
+        let desk = wm.desk();
+        // Use the current geometry, falling back to the active display only if the original was unplugged.
+        let screen = desk.monitors().iter().find(|m| m.id() == origin).unwrap_or_else(|| desk.here());
         let pick = pick.min(order.len() - 1);
         let layout = Layout::new(screen.area, screen.scale, order.len(), pick);
         let mut cards: Vec<_> =

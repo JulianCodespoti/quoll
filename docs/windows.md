@@ -33,8 +33,8 @@ without moving windows. Release Alt to choose or press Escape to cancel. The lis
 The window comes into view on its own monitor and workspace, even if minimised or behind a group tab. The pointer stays put.
 An ordinary floating window can go behind the tile you choose. Pop it out with Super+O if it should stay above the tiles.
 
-Alt+Tab still works in a full-screen game. The list uses another free monitor if there is one, and never takes a live
-preview of the game. With `super = "win"`, use `alt` instead of `super` in both lines for physical Alt+Tab.
+The list stays on the monitor that had keyboard focus when you first pressed Tab, even in a full-screen game.
+Games never get live previews. With `super = "win"`, use `alt` instead of `super` in both lines for physical Alt+Tab.
 To leave it to Windows everywhere, replace the two entries with `{ "super+tab" }` and
 `{ "super+shift+tab" }` (again, `alt` if you swapped the keys).
 
