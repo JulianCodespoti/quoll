@@ -298,6 +298,35 @@ fn apart(a: &Seen, b: &Seen) -> bool {
 }
 
 #[test]
+fn switching_back_and_forth_reveals_the_window_without_moving_the_tiles() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Hidden::new();
+    // The child on this desktop must not read the user's saved session.
+    unsafe { std::env::set_var("TILESHELL_CACHE", d.dir.join("cache")) };
+    let (a, b, f) = (d.open("editor"), d.open("browser"), d.open("float me"));
+    d.live();
+    std::thread::sleep(Duration::from_millis(600));
+    d.after("", "two tiles and a float", |s| s.len() == 3 && of(s, f).is("float") && apart(of(s, a), of(s, b)));
+    for k in [b, a, f] {
+        d.after(&format!("window {k} focus"), "focus in order", |s| of(s, k).is("focused"));
+    }
+    let before = d.state();
+    for (command, target) in [("switch next", a), ("switch next", f), ("switch previous", b)] {
+        let s = d.after(command, "the recent window", |s| of(s, target).is("focused"));
+        for k in [a, b, f] {
+            assert_eq!(of(&s, k).at, of(&before, k).at);
+        }
+    }
+    d.after("move 2", "browser on its own workspace", |s| of(s, b).place % 100 == 2 && of(s, a).is("hidden"));
+    d.after("switch next", "float back on the first workspace", |s| {
+        of(s, f).is("focused") && !of(s, a).is("hidden") && of(s, b).is("hidden")
+    });
+    d.after("switch next", "browser back on the second workspace", |s| {
+        of(s, b).is("focused") && !of(s, b).is("hidden") && of(s, f).is("hidden")
+    });
+}
+
+#[test]
 fn windows_tile_move_between_workspaces_and_survive_a_crash() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let d = Hidden::new();

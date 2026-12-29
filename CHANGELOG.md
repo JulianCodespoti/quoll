@@ -5,6 +5,9 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+- [Switch by last use](docs/windows.md#switch-by-last-use) with an optional Alt+Tab window list. Tap to go back or hold to choose
+  across workspaces and monitors. The shortcuts you already have stay the same.
+
 ## [0.1.0] - 2026-12-29
 
 The first public version.

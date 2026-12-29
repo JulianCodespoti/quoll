@@ -81,6 +81,12 @@ pub struct Win {
     back: Option<Instant>,
 }
 
+impl Win {
+    pub fn shown(&self) -> bool {
+        !self.hidden && !self.small && !self.owed && !self.fresh
+    }
+}
+
 enum Motion {
     None,
     Flow,
@@ -2347,6 +2353,13 @@ impl Wm {
             let go = self.desk.take(k);
             self.after(Go { warp, ..go });
         }
+    }
+
+    /// Only the final choice changes focus. The pointer stays on its original monitor.
+    pub fn switch_to(&mut self, k: Key) {
+        self.pressed();
+        let go = self.desk.switch_to(k);
+        self.after(go);
     }
 
     /// Shows a workspace; the window used last on it gets the keyboard.

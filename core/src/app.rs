@@ -8,6 +8,8 @@ mod osd;
 mod overview;
 mod quit;
 mod snip;
+mod switch_strip;
+mod switcher;
 
 use crate::act::{self, Ask};
 use crate::art::Art;
@@ -239,6 +241,7 @@ pub struct App {
     panel: Option<Panel>,
     news: banner::News,
     overview: Option<overview::Overview>,
+    switcher: Option<switcher::Switcher>,
     snip: Option<snip::Snip>,
     osd: Option<osd::Osd>,
     names: Vec<names::Plate>,
@@ -379,6 +382,7 @@ impl App {
             panel: None,
             news: banner::News::new(script_banner),
             overview: None,
+            switcher: None,
             snip: None,
             osd: None,
             names: Vec::new(),
@@ -813,6 +817,9 @@ impl App {
     // ---- windows ----
 
     fn window_command(&mut self, line: &str) {
+        if matches!(line, "switch next" | "switch previous") {
+            return self.switch_once(line == "switch previous");
+        }
         if line == "bar" {
             self.bars_off = !self.bars_off;
             let top = if self.bars_off {
@@ -958,6 +965,7 @@ impl App {
         self.follow_game();
         self.paint_tabs();
         self.refresh_overview();
+        self.refresh_switcher();
         // The menu of an app follows its windows.
         if let Some(p) = self.panel.as_ref().filter(|p| !p.closing && self.slots[p.slot].group == MENU) {
             let key = match &p.about {
@@ -981,7 +989,8 @@ impl App {
         if let Some(w) = &self.wm {
             for (k, v) in &w.wins {
                 let front = *k == w.focused();
-                if (front || found.is_none()) && self.games.has(&v.app) {
+                // A preview needs to know about games behind the first one, too.
+                if self.games.has(&v.app) && (front || found.is_none()) {
                     found = Some((*k, v.app.clone(), v.id.clone(), front));
                 }
             }
@@ -1115,6 +1124,11 @@ impl App {
     }
 
     fn chord(&mut self, n: usize) {
+        match n {
+            keys::SWITCH_NEXT | keys::SWITCH_PREVIOUS => return self.cycle(n == keys::SWITCH_PREVIOUS),
+            keys::SWITCH_ACCEPT | keys::SWITCH_CANCEL => return self.finish_switcher(n == keys::SWITCH_ACCEPT),
+            _ => {}
+        }
         if let Some(w) = self.wm.as_mut().filter(|_| n != keys::LET_GO && n != keys::REST) {
             w.follow_pointer();
         }
@@ -2109,7 +2123,11 @@ impl App {
             .list
             .iter()
             .enumerate()
-            .filter_map(|(i, s)| Some((keys::parse(&s.chord).ok()?, i as u32 | if s.held { keys::GOES_ON } else { 0 })))
+            .filter_map(|(i, s)| {
+                let code = keys::parse(&s.chord).ok()?;
+                let index = i as u32 | if s.held { keys::GOES_ON } else { 0 };
+                Some((code, switcher::binding(code, &s.run).unwrap_or(index)))
+            })
             .collect();
         keys::set(list, self.keys.alt_is_super);
         keys::leave(self.keys.leave.clone());
@@ -2163,6 +2181,7 @@ impl App {
             .as_ref()
             .filter(|p| !p.closing && p.above.is_none() && self.slots[p.slot].group != MENU)
             .map(|p| (self.slots[p.slot].widget.name.clone(), self.bars[p.bar].name.clone()));
+        self.cancel_switcher();
         (self.panel, self.overview, self.snip, self.hand, self.drag) = (None, None, None, None, None);
         self.names.clear();
         self.news.close();
@@ -2240,6 +2259,7 @@ impl App {
             self.query();
         }
         if has("keys.lua") && take(self.script.load_keys(), &mut self.keys) {
+            self.cancel_switcher();
             self.set_keys();
         }
         if has("banner.lua") {
@@ -2325,6 +2345,9 @@ impl App {
         {
             crate::bench::trace(|| e.name());
         }
+        if matches!(e, Event::Hand(true) | Event::Down(..) | Event::Menu(..)) {
+            self.cancel_switcher();
+        }
         let bar = matches!(
             e,
             Event::Down(Id::Bar(_), ..)
@@ -2390,9 +2413,11 @@ impl App {
         // Focus follows the mouse, except while the shell itself holds the keyboard, or nobody has touched the mouse since
         // windows last moved below it.
         let still = w.still();
-        wnd::follow_mouse(w.set.follow_mouse && holder.is_none() && !still);
+        // A switcher only watches the modifier. It must not become the foreground window.
+        let busy = holder.is_some() || self.switcher.is_some();
+        wnd::follow_mouse(w.set.follow_mouse && !busy && !still);
         // The first movement also lights the bars again.
-        let waits = w.waits(holder.is_some()) || self.dimmed;
+        let waits = w.waits(busy) || self.dimmed;
         if waits != self.waits {
             self.waits = waits;
             wnd::watch_hand(self.host, waits);
@@ -2541,6 +2566,7 @@ impl App {
                 }
             }
             Event::Timer(11) => self.carried(),
+            Event::Timer(switcher::TIMER) => self.show_switcher(),
             Event::Timer(12) => {
                 let _ = unsafe { KillTimer(Some(self.host), 12) };
             }
@@ -2549,7 +2575,7 @@ impl App {
                 _ => drop(unsafe { KillTimer(Some(self.host), 10) }),
             },
             Event::Hand(down) => {
-                let held = self.holder().is_some();
+                let held = self.holder().is_some() || self.switcher.is_some();
                 if let Some(w) = &mut self.wm {
                     w.touched(held, down);
                 }
@@ -2558,7 +2584,7 @@ impl App {
             Event::Timer(8) => {
                 let _ = unsafe { KillTimer(Some(self.host), 8) };
                 self.soon = false;
-                let held = self.holder().is_some();
+                let held = self.holder().is_some() || self.switcher.is_some();
                 if let Some(w) = &mut self.wm {
                     (w.passing, w.again) = (false, true);
                     w.look(held);
