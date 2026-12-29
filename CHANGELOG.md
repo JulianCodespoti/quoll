@@ -11,6 +11,8 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
   pointer. Hovering gives a window the keyboard without raising it over other windows.
 - Alt+Tab uses the same wallpaper glass as search. The selected window and focus outlines follow the theme accent
   together. Set `active_to = "violet"` in `windows.lua` to keep the previous gradient.
+- Appearance in search and Control Centre: six looks, live controls and one optional `appearance.ini` overlay for people and agents.
+- Top or bottom bars, adjustable fonts, corners, wallpaper blur and motion. Saving no longer waits 60 ms, drops the panel or leaves the bar at its old height.
 
 ## [0.1.0] - 2026-12-29
 

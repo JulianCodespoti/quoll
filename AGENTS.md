@@ -18,6 +18,10 @@ hand to agents are in [`prompts/`](prompts/README.md).
 
 In an installed Tileshell there is only `shell/`, `docs/` and `prompts/` beside the program. That is enough for everything but `core/`.
 
+For a personal look or screenshot match, follow [prompts/appearance.md](prompts/appearance.md). Edit only the relevant lines in
+`%APPDATA%/Tileshell/appearance.ini` (last layer after personal Lua); **never rebuild**. Reference: [Appearance](docs/settings.md#appearance).
+`./tileshell.exe widget appearance --press Bar` draws the editor without persisting its edits.
+
 ## First decide where a change belongs
 
 1. **Only for the person you work for** (their apps, their keys, their servers): `%APPDATA%/Tileshell/`. Never `shell/`.

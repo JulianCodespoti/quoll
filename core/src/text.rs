@@ -40,6 +40,8 @@ pub struct Line {
 }
 
 pub struct Fonts {
+    family: String,
+    scale: f32,
     factory: IDWriteFactory5,
     collection: Option<IDWriteFontCollection1>,
     tabular: IDWriteTypography,
@@ -149,6 +151,8 @@ impl Fonts {
                 parameter: 1,
             })?;
             Ok(Fonts {
+                family: "Inter".into(),
+                scale: 1.0,
                 factory,
                 collection,
                 tabular,
@@ -162,18 +166,37 @@ impl Fonts {
         }
     }
 
+    /// A face index is local to one family. No shaped lines outlive a redraw.
+    pub fn select(&mut self, family: &str, scale: f32) {
+        if (self.family.as_str(), self.scale) == (family, scale) {
+            return;
+        }
+        self.family = family.into();
+        self.scale = scale;
+        self.lines.clear();
+        self.formats.clear();
+        self.faces.clear();
+        self.colored.clear();
+        self.pictures.clear();
+        self.masks.clear();
+    }
+
     fn format(&mut self, s: Style) -> Result<IDWriteTextFormat> {
         if let Some(f) = self.formats.get(&(s.size, s.weight)) {
             return Ok(f.clone());
         }
         let px = s.size as f32 / 4.0;
+        let inter = self.family.eq_ignore_ascii_case("Inter");
+        let installed = HSTRING::from(self.family.as_str());
         let family = match (&self.collection, px >= 20.0) {
+            _ if !inter => windows::core::PCWSTR(installed.as_ptr()),
             (Some(_), true) => w!("Inter Display"),
             (Some(_), false) => w!("Inter"),
             (None, _) => w!("Segoe UI Variable Text"),
         };
         let f = unsafe {
-            let c: Option<IDWriteFontCollection> = self.collection.as_ref().and_then(|c| c.cast().ok());
+            let c: Option<IDWriteFontCollection> =
+                self.collection.as_ref().filter(|_| inter).and_then(|c| c.cast().ok());
             let f = self.factory.CreateTextFormat(
                 family,
                 c.as_ref(),
@@ -195,6 +218,7 @@ impl Fonts {
         if self.lines.len() > 600 {
             self.lines.clear();
         }
+        let s = Style { size: (s.size as f32 * self.scale).round() as u32, ..s };
         let key = (text.to_string(), s);
         if let Some(l) = self.lines.get(&key) {
             return l.clone();

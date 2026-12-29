@@ -102,6 +102,7 @@ function pages.main()
       round_button(notices.quiet and "bell-off" or "bell-ring", function() action.notice("quiet") end, { size = 17, color = "dim" }),
       round_button("monitor", function() action.toggle("displays") end, { size = 17, color = "dim" }),
       round_button("settings", function() action.open "ms-settings:" end, { size = 17, color = "dim" }),
+      round_button("palette", function() action.toggle("appearance") end, { size = 17, color = "dim" }),
       spacer(),
       round_button("lock", function() action.lock() end, { size = 17, color = "dim" }),
       round_button("power", go "power", { size = 17, color = "dim" }) },

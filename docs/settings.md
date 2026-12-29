@@ -9,6 +9,7 @@ the line. `tileshell config` prints everything that is in force.
 
 | File | What yours does to the shipped one |
 |---|---|
+| `appearance.ini` | Final visual overrides, shared by the Appearance panel and agents (see below) |
 | `theme.lua` | Each colour or size replaces the one of that name |
 | `layout.lua` | Each list (`left`, `center`, `right`, `game`, and those in `other`) replaces the shipped list; `"..."` in it stands for everything that was there |
 | `windows.lua` | Each value replaces its namesake. Your `rules` come before the shipped ones, and the first that fits counts |
@@ -17,6 +18,58 @@ the line. `tileshell config` prints everything that is in force.
 | `commands.lua` | Your commands are added; the same title replaces the shipped one; `run = false` removes it. Your other words for an app (`app = true`) replace the shipped ones for it |
 | `widgets/<name>.lua` | Yours is used instead of the shipped widget, or is a new one |
 | `assets/` | Wallpapers, by name in `action.wallpaper("mine.jpg")` |
+
+## Appearance
+
+Search **Appearance** or click the palette in Control Centre. Choose **Orbit**, **Pearl**, **Ember**, **Carbon**, **Lagoon** or **Iris** in
+one click. A card replaces the visual overrides, not your widget lists, shortcuts or window rules. **Bar** sets size, position and corners;
+**Style** sets type, colour and glass; **Windows** has gaps, borders and motion. In **Widgets**, choose Main or Other displays, choose a
+side or Hide, and use the arrows to reorder each side. Widgets without anything to say still hide. Search works even with an empty bar.
+Tab and Shift+Tab move between controls, Enter activates one, and arrows adjust a slider. Changes show as you drag and save on release.
+**Done** closes the panel. **Revert** restores what you opened (or the most recent external edit); **Reset** removes all appearance overrides.
+
+Or save `%APPDATA%\Tileshell\appearance.ini` directly. No build, command or restart. It is plain UTF-8: one `name = value` per line,
+no quotes or sections, `#` or `;` at the start of a comment line. Use a temporary file and rename over it for a single update.
+`tileshell config` shows your overrides and the resulting layout. A bad live edit leaves the last working appearance in place.
+
+```ini
+preset = Lagoon
+bar_position = top
+bar_height = 36
+bar_margin = 6
+gap = 5
+accent = #90ffd9
+font = Segoe UI
+font_scale = 1.05
+blur = 8
+motion = 0.7
+left = workspaces, clock
+center =
+right = quick, ...
+```
+
+The order is shipped Lua → your Lua → preset → individual lines (regardless of line order). A preset changes only the values it
+specifies in [looks.lua](../shell/looks.lua). Remove a line to inherit it; remove the file to go back to your Lua. The panel never
+rewrites Lua. Prefer one place for any particular setting. Most sizes are logical pixels. Names are case-sensitive except preset names.
+
+| Key | Values |
+|---|---|
+| `bar_position`, `bar_height` | `top` or `bottom`; 26–64. A bottom bar lifts the dock, not its hot edge |
+| `bar_margin`, `gap`, `bar_radius`, `panel_radius` | 0–32, 0–32, 0–32 and 0–40 respectively; corner radii stop at half the height |
+| `left`, `center`, `right` | Comma-separated names from `widgets/` in order; empty hides the side. `...` inserts that side's inherited names not listed yet. Use a name once per bar |
+| `other_left`, `other_center`, `other_right`, `game` | Same for secondary monitors; `game` is a list of names to keep when gaming |
+| `gaps_in`, `gaps_out`, `border` | 0–40 per window side, 0–64 around the work area, 0–10 for the focus border |
+| `active`, `active_to`, `inactive` | Border colours, hex or `accent` / `violet` |
+| `font`, `font_scale` | `Inter` (bundled) or an installed Windows font family; 0.8–1.25. Windows substitutes for missing fonts |
+| `accent`, `violet`, `text`, `dim`, `faint`, `ink`, `good`, `warn`, `bad` | `#rrggbb` or `#rrggbbaa`; keep text legible against both glass and fills. `ink` is for text on the accent |
+| `glass`, `panel`, `fill`, `fill_strong`, `hover`, `selected`, `edge` | Surface colours. Glass tints use RGB; use the light settings to mix in wallpaper |
+| `glass_light`, `panel_light`, `dock_light` | 0–1: wallpaper contribution to the bar, panels and dock. Set to 0 for solid tints |
+| `blur` | 0–24 extra blur radius in cells of the already frosted wallpaper map. Not a live capture of windows behind the panel |
+| `motion` | Duration multiplier 0–2; 0 off, 1 normal |
+
+Sizes and blur in this file are whole numbers; scales, light and motion can have decimals. To try the editor without saving anything:
+`./tileshell.exe widget appearance --press Pearl --press Style` or `./tileshell.exe preview --view appearance`.
+For a screenshot match, use [this prompt](../prompts/appearance.md).
 
 ## Examples
 

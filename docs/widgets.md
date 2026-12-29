@@ -40,6 +40,8 @@ button, and `on_scroll = function(up) end`, where `up` is positive away from the
 A widget's `view` receives the number of its monitor, counted from the left; only `workspaces` needs it.
 `panel.view` receives the page it is opened on, once: `action.toggle("quick", "sound")`. Its second value is the monitor.
 
+`action.toggle("appearance")` opens the built-in editor without requiring a capsule. The name `appearance` is reserved.
+
 Views run again when a source they read changes, and after any of the widget's own handlers. Keep state
 in local variables at the top of the file. It is lost when the file is saved or the shell restarts.
 Sources start when a view first reads them and stop when none does, so read them inside `view`, and only
@@ -76,7 +78,7 @@ column for the panel.
 | `icon(name, { ... })` | Any [Lucide](https://lucide.dev) icon; names are in `shell/assets/icons.tsv`. `solid = true` fills it |
 | `ring(percent, { ... })` | A round gauge, 0 to 100. Children, such as a number, sit in its middle; `line` sets its thickness |
 | `graph(list, { ... })` | A line through percentages; `source.cpu().history` is one |
-| `slider(percent, { on_change = function(v) end, ... })` | `v` is 0 to 100; children sit on top of it |
+| `slider(percent, { on_change = function(v) end, ... })` | `v` is 0 to 100; children sit on top of it. `line = 5` draws a thin track and thumb instead |
 | `image(key, { size, radius, ... })` | A picture, by a key that a source gives: `icon` of a window or a tray icon, `art` of what is playing, `picture` of a screenshot or a monitor. `width` and `height` for one that is not square |
 | `tile { icon, title, detail, on, on_click }` | A control-centre toggle, for a two-column `grid` |
 | `button(label, { on_click, icon, primary, on, grow })` | A pill button. `primary` fills it with the accent; `on` marks the chosen one of several |

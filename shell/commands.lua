@@ -21,6 +21,8 @@ local function site(title, address, keywords)
 end
 
 return {
+  { title = "Appearance", detail = "Tileshell", icon = "palette", keywords = "customise customize themes presets looks style bar colour color widgets",
+    run = function() action.toggle("appearance") end },
   also("Google Chrome", "browser internet web"),
   also("Firefox", "browser internet web ff"),
   also("Microsoft Edge", "browser internet web"),

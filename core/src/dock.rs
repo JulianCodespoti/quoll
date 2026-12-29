@@ -53,6 +53,7 @@ impl Item {
 
 pub struct View {
     pub area: Rect,
+    inset: i32,
     scale: f32,
     surface: Option<Surface>,
     /// A line at the bottom of the screen that calls the dock.
@@ -113,6 +114,7 @@ impl Dock {
                 edge.canvas().px.fill(0x01000000);
                 View {
                     area: *a,
+                    inset: 0,
                     scale: *scale,
                     surface: None,
                     edge,
@@ -221,6 +223,15 @@ impl Dock {
         self.repaint();
     }
 
+    /// Keep the hot edge at the physical edge, but lift the shelf clear of a bottom bar.
+    pub fn inset(&mut self, height: f32) {
+        for v in &mut self.views {
+            v.inset = (height * v.scale).round() as i32;
+            v.frost = Frost::default();
+            v.stale = true;
+        }
+    }
+
     pub fn repaint(&mut self) {
         self.views.iter_mut().for_each(|v| v.stale = true);
     }
@@ -254,7 +265,7 @@ impl Dock {
     }
 
     pub fn launching(&mut self, i: usize) {
-        self.items[i].launched = Some(Instant::now());
+        self.items[i].launched = (!crate::glide::calm()).then(Instant::now);
         self.repaint();
     }
 
@@ -311,7 +322,7 @@ impl Dock {
         let left = out[0].0 - PAD * k;
         let shelf = Rect::new(
             left as i32,
-            view.area.bottom() - ((LIFT * k) + height) as i32,
+            view.area.bottom() - view.inset - ((LIFT * k) + height) as i32,
             (x - GAP * k + PAD * k - left) as i32,
             height as i32,
         );
@@ -512,7 +523,7 @@ impl Dock {
             moving = true;
         }
         for i in &mut self.items {
-            if i.launched.is_some_and(|t| t.elapsed() > Duration::from_millis(4200)) {
+            if i.launched.is_some_and(|t| t.elapsed().as_secs_f32() > crate::glide::duration(4.2)) {
                 i.launched = None;
                 moving = true;
             }
@@ -524,7 +535,7 @@ impl Dock {
         let view = &mut self.views[v];
         let Some(s) = &mut view.surface else { return };
         let t = view.out.now();
-        s.y = view.area.bottom() - s.h + ((1.0 - t) * (self.set.size + 40.0) * k) as i32;
+        s.y = view.area.bottom() - view.inset - s.h + ((1.0 - t) * (self.set.size + 40.0) * k) as i32;
         s.alpha = (t.clamp(0.0, 1.0) * 255.0) as u8;
         let part = if painted { Rect::new(0, 0, s.w, s.h) } else { Rect::new(0, 0, 1, 1) };
         s.present(part);
@@ -541,7 +552,7 @@ impl Dock {
             + 3.0 * (self.set.zoom - self.set.size) * k) as i32;
         let w = most.min(area.w);
         let h = shelf.h + ((LIFT + ROOM + self.set.zoom - self.set.size) * k) as i32;
-        let origin = (area.x + (area.w - w) / 2, area.bottom() - h);
+        let origin = (area.x + (area.w - w) / 2, area.bottom() - self.views[v].inset - h);
         let view = &mut self.views[v];
         let mut s = view
             .surface
@@ -624,7 +635,7 @@ impl Dock {
             let here = item.size.now();
             // Three hops, each lower than the last.
             let hop = item.launched.map_or(0.0, |t| {
-                let t = t.elapsed().as_secs_f32() / 0.62;
+                let t = t.elapsed().as_secs_f32() / crate::glide::duration(0.62).max(0.001);
                 (t * std::f32::consts::PI).sin().abs() * (22.0 - t * 3.0).max(0.0) * k
             });
             let px = size.round() as i32;

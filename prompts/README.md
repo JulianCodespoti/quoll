@@ -14,6 +14,7 @@ Or paste the text into a chat. Agents that read `AGENTS.md` already know the pro
 | Prompt | For |
 |---|---|
 | [install.md](install.md) | Setting it up on your PC, step by step, with a way back |
+| [appearance.md](appearance.md) | Describe a look or paste a screenshot; preview and apply it live |
 | [make-it-mine.md](make-it-mine.md) | Your apps, keys, look and habits, after a few questions |
 | [new-widget.md](new-widget.md) | Anything you would like to see on the bar |
 | [teach-search.md](teach-search.md) | Things you do often, one word away in search |

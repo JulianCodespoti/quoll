@@ -1,5 +1,6 @@
 //! The shell itself: bars and their widgets, panels, the dock, windows, and the main loop.
 
+mod appearance;
 mod banner;
 mod carry;
 mod finder;
@@ -18,7 +19,7 @@ use crate::emoji::Emoji;
 use crate::games::{self, Games};
 use crate::gfx::{Color, Image, Rect};
 use crate::glass::{self, Frost, Wall};
-use crate::glide::{self, Glide, calm};
+use crate::glide::{self, Glide};
 use crate::hands;
 use crate::helper;
 use crate::hub::{self, Note, Value};
@@ -46,7 +47,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::{ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHAppBarMessage};
+use windows::Win32::UI::Shell::{
+    ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHAppBarMessage,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PWSTR;
 
@@ -98,6 +101,26 @@ struct Slot {
 }
 
 const MENU: u8 = 3;
+const EDITOR: u8 = 4;
+
+impl Slot {
+    fn new(widget: Widget, bar: usize, group: u8) -> Self {
+        Slot {
+            widget,
+            live: Live::quiet(),
+            glow: Glide::still(0.0),
+            down: Glide::still(0.0),
+            lit: 0.0,
+            visible: group == MENU,
+            bar,
+            group,
+            x: Glide::still(0.0),
+            w: Glide::still(0.0),
+            drawn: Rect::default(),
+            complaint: String::new(),
+        }
+    }
+}
 
 struct Panel {
     slot: usize,
@@ -288,6 +311,7 @@ pub struct App {
     page: String,
     changed: bool,
     bars_off: bool,
+    reloaded: bool,
     dimmed: bool,
     preparing: u8,
     /// Whether the search panel was drawn since the last frame.
@@ -351,18 +375,23 @@ impl App {
         let host = win::host(mode == Mode::Live && wnd::on_stage());
         hub::attach(host);
         let script = Script::new(config)?;
-        let (layout, commands, keys, dock) = (
-            script.sure(Script::load_layout)?,
-            script.sure(Script::load_commands)?,
-            script.sure(Script::load_keys)?,
-            script.sure(Script::load_dock)?,
-        );
-        let windows = script.sure(Script::load_windows)?;
+        // Previews and checks must not silently fall back to the shipped layout.
+        let (layout, windows) = if mode == Mode::Memory {
+            if let Some(e) = &script.appearance.error {
+                return Err(e.clone());
+            }
+            (script.load_layout()?, script.load_windows()?)
+        } else {
+            (script.sure(Script::load_layout)?, script.sure(Script::load_windows)?)
+        };
+        let (commands, keys, dock) =
+            (script.sure(Script::load_commands)?, script.sure(Script::load_keys)?, script.sure(Script::load_dock)?);
         let script_banner = script.sure(Script::load_banner)?;
         let scale = scale.unwrap_or_else(main_scale);
-        let fonts = Fonts::new(&config.join("assets/Inter.ttc")).map_err(|e| e.to_string())?;
+        let mut fonts = Fonts::new(&config.join("assets/Inter.ttc")).map_err(|e| e.to_string())?;
+        fonts.select(&script.theme.font, script.theme.number("font_scale"));
         let kit = Kit { fonts, icons: Icons::new(config.join("assets/icons.tsv")), art: Art::default(), scale };
-        glide::set_calm(script.theme.number("motion") == 0.0);
+        glide::set_duration(script.theme.number("motion"));
         shots::set_scale(scale);
         let mut app = App {
             mode,
@@ -416,6 +445,7 @@ impl App {
             mouse: (0, 0),
             changed: false,
             bars_off: false,
+            reloaded: false,
             dimmed: false,
             preparing: 0,
             answers: Vec::new(),
@@ -501,11 +531,8 @@ impl App {
         let mut old: Vec<Bar> = std::mem::take(&mut self.bars);
         for (i, s) in screens.iter().enumerate() {
             let (a, height) = (s.area, (tall * s.scale).round() as i32);
-            let place = if self.mode == Mode::Away {
-                Rect::new(0, AWAY, a.w, height)
-            } else {
-                Rect::new(a.x, a.y, a.w, height)
-            };
+            let top = if self.mode == Mode::Away { AWAY } else { a.y };
+            let place = Rect::new(a.x, top + if self.script.theme.bottom { a.h - height } else { 0 }, a.w, height);
             // Bars that exist keep their window, which Windows knows as the owner of the strip.
             let mut surface = if old.is_empty() {
                 Surface::new(Id::Bar(i as u8), place, self.mode != Mode::Memory)
@@ -530,6 +557,7 @@ impl App {
             }
         }
         self.dock.screens(&self.bars.iter().map(|b| (b.area, b.scale)).collect::<Vec<_>>());
+        self.dock.inset(self.script.theme.strip(self.bars_off).1);
         self.load_walls();
     }
 
@@ -544,7 +572,10 @@ impl App {
                 }
             };
             match Wall::load(&helper::map(&file)) {
-                Some(w) => b.wall = w,
+                Some(mut w) => {
+                    w.soften(self.script.theme.number("blur") as usize);
+                    b.wall = w;
+                }
                 None => missing = true,
             }
             b.dirty = whole();
@@ -564,6 +595,10 @@ impl App {
 
     /// Matches the slots to the layout. Widgets that stay keep their state.
     fn build(&mut self) {
+        let active = self.panel.as_ref().map(|p| {
+            let s = &self.slots[p.slot];
+            (s.bar, s.widget.name.clone())
+        });
         let mut old: Vec<Slot> = std::mem::take(&mut self.slots);
         let mut plan: Vec<(usize, u8, String)> = Vec::new();
         for bar in 0..self.bars.len() {
@@ -572,35 +607,34 @@ impl App {
                 plan.extend(l.iter().map(|n| (bar, g as u8, n.clone())));
             }
         }
-        let slot = |widget, bar, group| Slot {
-            widget,
-            live: Live::quiet(),
-            glow: Glide::still(0.0),
-            down: Glide::still(0.0),
-            lit: 0.0,
-            visible: group == MENU,
-            bar,
-            group,
-            x: Glide::still(0.0),
-            w: Glide::still(0.0),
-            drawn: Rect::default(),
-            complaint: String::new(),
-        };
         for (bar, group, name) in plan {
-            if let Some(i) = old.iter().position(|s| s.widget.name == name && s.bar == bar && s.group != MENU) {
+            if let Some(i) = old.iter().position(|s| s.widget.name == name && s.bar == bar && s.group < MENU) {
                 let mut s = old.remove(i);
                 s.group = group;
                 self.slots.push(s);
                 continue;
             }
             match self.script.sure(|s| s.load_widget(&name)) {
-                Ok(widget) => self.slots.push(slot(widget, bar, group)),
+                Ok(widget) => self.slots.push(Slot::new(widget, bar, group)),
                 Err(e) => eprintln!("{e}"),
             }
         }
         match self.script.sure(Script::load_dock) {
-            Ok(d) => self.slots.push(slot(d.menu, 0, MENU)),
+            Ok(d) => self.slots.push(Slot::new(d.menu, 0, MENU)),
             Err(e) => eprintln!("{e}"),
+        }
+        if let Some(s) = old.into_iter().find(|s| s.group == EDITOR && s.bar < self.bars.len()) {
+            self.slots.push(s);
+        }
+        if let Some((bar, name)) = active {
+            self.hover = None;
+            self.pressed = None;
+            if let Some(next) = self.slots.iter().position(|s| s.widget.name == name && s.bar == bar) {
+                self.panel.as_mut().unwrap().slot = next;
+            } else {
+                self.close_panel();
+                self.panel = None;
+            }
         }
         for i in 0..self.slots.len() {
             self.evaluate(i);
@@ -611,7 +645,7 @@ impl App {
     }
 
     fn evaluate(&mut self, i: usize) {
-        if self.slots[i].group == MENU {
+        if self.slots[i].group >= MENU {
             return;
         }
         let bar = self.slots[i].bar;
@@ -663,7 +697,20 @@ impl App {
             let width = self.bars[bar].area.w as f32;
             let mut x = match group {
                 0 => margin,
-                1 => ((width - total) / 2.0).round(),
+                1 => {
+                    // Keep the centre true until a long side would cover it.
+                    let side = |group| {
+                        self.slots
+                            .iter()
+                            .filter(|s| s.bar == bar && s.visible && s.group == group)
+                            .map(|s| s.live.scene.w as f32 + gap)
+                            .sum::<f32>()
+                            + margin
+                    };
+                    let (low, high) = (side(0), width - side(2) - total);
+                    let middle = ((width - total) / 2.).round();
+                    if low <= high { middle.clamp(low, high) } else { middle }
+                }
                 _ => width - margin - total,
             };
             for i in shown {
@@ -679,7 +726,7 @@ impl App {
                         // It grows out of the gap its neighbours open, so that it never lies over them.
                         s.w.from = 0.0;
                         s.x.from = x + w * group as f32 / 2.0;
-                        s.w.time = if calm() { 0.0 } else { 260.0 };
+                        s.w.time = glide::duration(260.0);
                         s.x.time = s.w.time;
                     }
                 }
@@ -811,6 +858,9 @@ impl App {
     fn call(&mut self, slot: usize, f: &mlua::Function, arg: impl mlua::IntoLuaMulti) {
         let name = self.slots.get(slot).map_or("commands".to_string(), |s| s.widget.name.clone());
         self.run_lua(&name, f, arg);
+        if name == "appearance" && self.editor_request() {
+            return;
+        }
         self.again(&hub::assumed(), Some(slot).filter(|s| *s < self.slots.len()));
     }
 
@@ -822,13 +872,14 @@ impl App {
         }
         if line == "bar" {
             self.bars_off = !self.bars_off;
-            let top = if self.bars_off {
-                0.0
-            } else {
-                self.script.theme.number("bar_height") + self.script.theme.number("bar_margin")
-            };
+            let (top, bottom) = self.script.theme.strip(self.bars_off);
+            self.dock.inset(bottom);
+            if self.mode == Mode::Live {
+                self.reserve();
+            }
+            let dock = self.dock_height();
             if let Some(w) = &mut self.wm {
-                w.set.top = top;
+                (w.set.top, w.set.bottom) = (top, bottom + dock);
                 w.refit();
             }
             return self.windows_changed();
@@ -1190,7 +1241,7 @@ impl App {
         let mut parts: Vec<Rect> = if whole.empty() { Vec::new() } else { vec![whole.cut(size)] };
         let mut moving = false;
         for i in 0..self.slots.len() {
-            if self.slots[i].bar != bar || self.slots[i].group == MENU {
+            if self.slots[i].bar != bar || self.slots[i].group >= MENU {
                 continue;
             }
             let r = if self.slots[i].visible { self.capsule(&self.slots[i]) } else { Rect::default() };
@@ -1224,23 +1275,24 @@ impl App {
         let b = &mut self.bars[bar];
         let (tint, light) = (self.script.theme.color("glass"), self.script.theme.number("glass_light"));
         let screen = (b.area.w, b.area.h);
+        let offset = if self.script.theme.bottom { b.area.h - b.surface.h } else { 0 };
         let mut c = b.surface.canvas();
         for part in &parts {
             c.clip = *part;
             c.clear(*part);
-            for s in self.slots.iter().filter(|s| s.bar == bar && s.group != MENU) {
+            for s in self.slots.iter().filter(|s| s.bar == bar && s.group < MENU) {
                 let r = s.drawn;
                 if r.w < 4 || r.grow(reach).cut(*part).empty() {
                     continue;
                 }
-                let radius = r.h as f32 / 2.0;
+                let radius = (r.h as f32 / 2.0).min(self.script.theme.number("bar_radius") * k);
                 c.shadow(r.shift(0, (2.0 * k) as i32).grow(-(2.0 * k) as i32), 4.0 * k, 0.4);
                 // Only as much glass as is needed.
                 let need = r.cut(*part);
                 if need.empty() {
                     continue;
                 }
-                let frost = b.wall.frost(need, screen, tint, light, r.y, (40.0 * k) as i32);
+                let frost = b.wall.frost(need.shift(0, offset), screen, tint, light, r.y + offset, (40.0 * k) as i32);
                 glass::pane(&mut c, r, radius, &frost, need.x, need.y, k);
                 if s.lit > 0.0 && (s.widget.click.is_some() || s.widget.has_panel()) {
                     c.fill(r, radius, self.script.theme.color("hover").fade(s.lit.min(2.0) * 0.8));
@@ -1266,6 +1318,9 @@ impl App {
     }
 
     pub fn toggle_page(&mut self, name: &str, page: String) {
+        if name == "appearance" {
+            return self.toggle_editor(page);
+        }
         let has = |s: &Slot| s.widget.name == name && s.group != MENU && s.widget.has_panel();
         let here = self.here();
         // The widget on the monitor in use, or the one there is. It need not have a capsule just now.
@@ -1290,6 +1345,12 @@ impl App {
             return self.close_panel();
         };
         let bar = self.slots[i].bar;
+        if self.slots[i].group != EDITOR && self.panel.as_ref().is_some_and(|p| self.slots[p.slot].group == EDITOR) {
+            self.close_panel();
+            self.open_panel(i, bar, page.into(), None);
+            self.discard_editor();
+            return;
+        }
         match open {
             // One panel turns into the other.
             Some((_, b, false)) if b == bar => self.turn(i, page),
@@ -1443,11 +1504,16 @@ impl App {
         let k = self.bars[bar].scale;
         let edge = (self.script.theme.number("bar_margin") * k) as i32;
         let right = (self.bars[bar].area.w - edge - w).max(edge);
+        let area = self.bars[bar].area;
+        if self.slots[slot].group == EDITOR {
+            return Rect::new((area.w - w) / 2, (area.h - h) / 2, w, h);
+        }
+        let y = self.panel_top(bar, h);
         match above {
             Some((x, y)) => Rect::new((x - w / 2).clamp(edge, right), y - h - (12.0 * k) as i32, w, h),
             None if self.slots[slot].group == MENU => {
                 let x = self.below.unwrap_or(edge + w / 2);
-                Rect::new((x - w / 2).clamp(edge, right), self.bars[bar].surface.h, w, h)
+                Rect::new((x - w / 2).clamp(edge, right), y, w, h)
             }
             None if !self.slots[slot].visible => {
                 // Without a capsule it stays where it is, or opens in the corner.
@@ -1456,12 +1522,12 @@ impl App {
                     .as_ref()
                     .filter(|p| !p.closing && p.slot == slot && p.bar == bar)
                     .map(|p| p.place.x + p.place.w / 2 - w / 2);
-                Rect::new(now.unwrap_or(right).clamp(edge, right), self.bars[bar].surface.h, w, h)
+                Rect::new(now.unwrap_or(right).clamp(edge, right), y, w, h)
             }
             None => {
                 // Where the capsule will come to rest, should it be moving.
                 let (at, wide) = (self.slots[slot].x.to, self.slots[slot].w.to);
-                Rect::new(((at + wide / 2.0) as i32 - w / 2).clamp(edge, right), self.bars[bar].surface.h, w, h)
+                Rect::new(((at + wide / 2.0) as i32 - w / 2).clamp(edge, right), y, w, h)
             }
         }
     }
@@ -1521,6 +1587,9 @@ impl App {
     }
 
     pub fn close_panel(&mut self) {
+        if self.drag.is_some() && self.script.appearance.editor.is_some() {
+            self.save_editor();
+        }
         if let Some(p) = self.panel.as_mut().filter(|p| !p.closing) {
             p.closing = true;
             p.open.go(0.0, 120.0);
@@ -1679,7 +1748,11 @@ impl App {
             return;
         };
         let v = ((from.unwrap_or(now) as f64 * 100.0).round() + by).clamp(0.0, 100.0);
-        self.call(p.slot, &f, v);
+        if self.slots[p.slot].group == EDITOR {
+            self.call(p.slot, &f, (v, by));
+        } else {
+            self.call(p.slot, &f, v);
+        }
     }
 
     fn press(&mut self, id: Id, x: i32, y: i32) {
@@ -1759,6 +1832,7 @@ impl App {
             self.pull = None;
             self.slide(x);
             self.drag = None;
+            self.save_editor();
             if let Some(p) = &mut self.panel {
                 p.live.let_go();
             }
@@ -2113,8 +2187,13 @@ impl App {
     }
 
     /// A dock that never hides needs room of its own.
+    fn dock_height(&self) -> f32 {
+        if self.dock.set.show == "always" { self.dock.set.size + 34.0 } else { 0.0 }
+    }
+
     fn fit(&self, mut s: wm::Settings) -> wm::Settings {
-        s.bottom = if self.dock.set.show == "always" { self.dock.set.size + 34.0 } else { 0.0 };
+        (s.top, s.bottom) = self.script.theme.strip(self.bars_off);
+        s.bottom += self.dock_height();
         s
     }
 
@@ -2134,16 +2213,19 @@ impl App {
         keys::leave(self.keys.leave.clone());
     }
 
-    /// Claims the top of each monitor so that maximised windows stop below the bar. Explorer answers this, and it
+    /// Claims the bar edge of each monitor for maximised windows. Explorer answers this, and it
     /// can be busy for a tenth of a second.
     fn reserve(&self) {
+        let bottom = self.script.theme.bottom;
         let strips: Vec<(isize, RECT)> = self
             .bars
             .iter()
             .filter_map(|b| {
+                let height = if self.bars_off { 0 } else { b.surface.h };
+                let y = if bottom { b.area.bottom() - height } else { b.area.y };
                 Some((
                     b.surface.hwnd?.0 as isize,
-                    RECT { left: b.area.x, top: b.area.y, right: b.area.right(), bottom: b.area.y + b.surface.h },
+                    RECT { left: b.area.x, top: y, right: b.area.right(), bottom: y + height },
                 ))
             })
             .collect();
@@ -2152,7 +2234,7 @@ impl App {
                 let mut d = APPBARDATA {
                     cbSize: size_of::<APPBARDATA>() as u32,
                     hWnd: HWND(h as *mut _),
-                    uEdge: ABE_TOP,
+                    uEdge: if bottom { ABE_BOTTOM } else { ABE_TOP },
                     rc: strip,
                     ..Default::default()
                 };
@@ -2183,6 +2265,9 @@ impl App {
             .filter(|p| !p.closing && p.above.is_none() && self.slots[p.slot].group != MENU)
             .map(|p| (self.slots[p.slot].widget.name.clone(), self.bars[p.bar].name.clone()));
         self.cancel_switcher();
+        if self.drag.is_some() {
+            self.save_editor();
+        }
         (self.panel, self.overview, self.snip, self.hand, self.drag) = (None, None, None, None, None);
         self.names.clear();
         self.news.close();
@@ -2212,6 +2297,13 @@ impl App {
         }
         if let Some((widget, monitor)) = open {
             let bar = self.bars.iter().position(|b| b.name == monitor).unwrap_or(0);
+            if widget == "appearance" {
+                if let Some(s) = self.slots.iter_mut().find(|s| s.group == EDITOR) {
+                    s.bar = bar;
+                } else {
+                    return self.toggle_editor(String::new());
+                }
+            }
             if let Some(i) = self.slots.iter().position(|s| s.widget.name == widget && s.bar == bar && s.group != MENU)
             {
                 self.open_panel(i, bar, Value::Nil, None);
@@ -2248,13 +2340,11 @@ impl App {
             }
             true
         }
-        let has = |f: &str| files.iter().any(|x| x == f);
-        if has("theme.lua") {
-            if let Err(e) = self.script.load_theme() {
-                eprintln!("{e}");
-            }
-            glide::set_calm(self.script.theme.number("motion") == 0.0);
-            self.bars.iter_mut().for_each(|b| b.dirty = whole());
+        let has = |f: &str| files.iter().any(|x| x.eq_ignore_ascii_case(f));
+        let style = ["theme.lua", "layout.lua", "windows.lua", "looks.lua", crate::script::appearance::FILE];
+        if style.iter().any(|f| has(f)) {
+            let file_only = files.iter().all(|f| f.eq_ignore_ascii_case(crate::script::appearance::FILE));
+            self.reload_style(file_only);
         }
         if has("commands.lua") && take(self.script.load_commands(), &mut self.commands) {
             self.query();
@@ -2263,36 +2353,28 @@ impl App {
             self.cancel_switcher();
             self.set_keys();
         }
-        if has("banner.lua") {
-            take(self.script.load_banner(), &mut self.news.look);
+        if has("banner.lua") && take(self.script.load_banner(), &mut self.news.look) {
+            self.make_way();
         }
-        if has("dock.lua") {
-            take(self.script.load_dock(), &mut self.dock.set);
-            // The menu lives in a slot, which `build` fills again.
-            self.slots.retain(|s| s.group != MENU);
-        }
-        if has("theme.lua") || has("windows.lua") || has("dock.lua") {
-            match self.script.load_windows() {
-                Ok(s) => {
-                    let s = self.fit(s);
-                    if let Some(w) = &mut self.wm {
-                        w.configure(s);
-                    }
+        if has("dock.lua") && take(self.script.load_dock(), &mut self.dock.set) {
+            self.build();
+            if let Ok(set) = self.script.load_windows() {
+                let set = self.fit(set);
+                if let Some(w) = &mut self.wm {
+                    w.configure(set);
                 }
-                Err(e) => eprintln!("{e}"),
             }
+            self.windows_changed();
         }
-        // A file that does not load leaves the working version in place.
-        for s in &mut self.slots {
+        let mut changed = false;
+        for s in self.slots.iter_mut().filter(|s| s.group < MENU) {
             if has(&format!("widgets\\{}.lua", s.widget.name)) {
-                take(self.script.load_widget(&s.widget.name), &mut s.widget);
+                changed |= take(self.script.load_widget(&s.widget.name), &mut s.widget);
             }
         }
-        take(self.script.load_layout(), &mut self.layout);
-        self.panel = None;
-        self.hover = None;
-        self.build();
-        self.windows_changed();
+        if changed {
+            self.redraw_style(false, false);
+        }
         self.script.tidy();
     }
 
@@ -2455,7 +2537,9 @@ impl App {
             let (x, y) = p.inside(x, y, (MARGIN * self.scale(p.bar)) as i32);
             let at = p.at();
             let (x, y) = (x + at.x, y + at.y);
-            (y >= 0 && y < self.bars[p.bar].surface.h && y < at.y).then_some((Id::Bar(p.bar as u8), x, y))
+            let b = &self.bars[p.bar];
+            let local = y - if self.script.theme.bottom { b.area.h - b.surface.h } else { 0 };
+            (local >= 0 && local < b.surface.h && !at.has(x, y)).then_some((Id::Bar(p.bar as u8), x, local))
         };
         match e {
             Event::Move(Id::Panel, x, y) => over(x, y).map_or(e, |(i, x, y)| Event::Move(i, x, y)),
@@ -2767,6 +2851,7 @@ impl App {
         if let Some(p) = &self.panel {
             if p.closing && !p.open.moving() {
                 self.spare[1] = self.panel.take().map(|p| p.surface.rest());
+                self.discard_editor();
                 self.kit.art.rest();
                 self.script.tidy();
             } else {
@@ -2895,6 +2980,13 @@ impl App {
             }
             let began = Instant::now();
             moving = self.frame();
+            if std::mem::take(&mut self.reloaded) {
+                let editing = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| !p.closing && self.slots[p.slot].group == EDITOR && p.surface.shown());
+                crate::bench::stamp(if editing { "reloaded_editor" } else { "reloaded" });
+            }
             lap.lap(|| "drawing".into());
             crate::bench::framed(began, moving);
         }
@@ -3024,6 +3116,9 @@ impl App {
     pub fn close_up(&mut self, name: &str, whole: Image) -> Option<Image> {
         let i = self.slots.iter().position(|s| s.widget.name == name && (s.visible || self.panel.is_some()))?;
         let mut r = if self.slots[i].visible { self.capsule(&self.slots[i]) } else { Rect::default() };
+        if self.script.theme.bottom && !r.empty() {
+            r = r.shift(0, self.bars[0].area.h - self.bars[0].surface.h);
+        }
         if let Some(p) = &self.panel {
             r = r.join(p.place);
         }
@@ -3056,13 +3151,19 @@ impl App {
     pub fn press_label(&mut self, name: &str, label: &str) -> bool {
         let Some(slot) = self.slots.iter().position(|s| s.widget.name == name) else { return false };
         let find = |s: &Scene| {
-            let item = s.items.iter().find(|i| match &i.draw {
-                Draw::Text { text, .. } => text == label,
-                Draw::Icon { name, .. } => name == label,
-                _ => false,
-            })?;
-            let hit = s.hit(item.rect.x + item.rect.w / 2, item.rect.y + item.rect.h / 2, |h| h.click.is_some())?;
-            s.hits[hit].click.clone()
+            // A label can also occur outside the button (the current look in the header).
+            s.items
+                .iter()
+                .filter(|i| match &i.draw {
+                    Draw::Text { text, .. } => text == label,
+                    Draw::Icon { name, .. } => name == label,
+                    _ => false,
+                })
+                .find_map(|item| {
+                    let r = item.rect;
+                    let hit = s.hit(r.x + r.w / 2, r.y + r.h / 2, |h| h.click.is_some())?;
+                    s.hits[hit].click.clone()
+                })
         };
         let f = self.panel.as_ref().and_then(|p| find(&p.live.scene)).or_else(|| find(&self.slots[slot].live.scene));
         match f {

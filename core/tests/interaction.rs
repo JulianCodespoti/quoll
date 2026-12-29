@@ -39,9 +39,17 @@ impl Shell {
         std::fs::create_dir_all(dir.join("widgets")).unwrap();
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shell");
         std::fs::create_dir_all(dir.join("assets")).unwrap();
-        for f in
-            ["theme.lua", "keys.lua", "dock.lua", "banner.lua", "windows.lua", "assets/Inter.ttc", "assets/icons.tsv"]
-        {
+        for f in [
+            "looks.lua",
+            "customise.lua",
+            "theme.lua",
+            "keys.lua",
+            "dock.lua",
+            "banner.lua",
+            "windows.lua",
+            "assets/Inter.ttc",
+            "assets/icons.tsv",
+        ] {
             std::fs::copy(source.join(f), dir.join(f)).unwrap();
         }
         std::fs::write(dir.join("layout.lua"), "return { left = { 'probe' } }").unwrap();
@@ -58,11 +66,13 @@ impl Shell {
     }
 
     fn run(mut self) -> Shell {
+        std::fs::create_dir_all(self.dir.join("mine")).unwrap();
         self.child = Command::new(env!("CARGO_BIN_EXE_tileshell"))
-            .args(["bench", "--config"])
+            .args(["bench", "--scale", "1", "--config"])
             .arg(&self.dir)
             .arg("--log")
             .arg(self.dir.join("log"))
+            .env("TILESHELL_HOME", self.dir.join("mine"))
             .env("TILESHELL_CACHE", self.dir.join("cache"))
             .spawn()
             .unwrap();
@@ -265,4 +275,78 @@ fn a_part_of_a_board_goes_where_the_hand_takes_it() {
     drag((at + 5, at + 5), (at + 7, at + 6));
     assert_eq!(shell.mark("clicked"), "yes");
     assert!(!shell.dir.join("moved").exists());
+}
+
+#[test]
+fn the_bar_moves_and_resizes_without_dropping_panel_or_capture() {
+    let shell = Shell::start().run();
+    let bar = wait("bar", || shell.window(true));
+    let rect = |h| {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r) }.unwrap();
+        r
+    };
+    let top = rect(bar).top;
+    let height = || rect(bar).bottom - rect(bar).top;
+    let file = shell.dir.join("mine/appearance.ini");
+    shell.command("probe");
+    let panel = wait("probe", || shell.window(false));
+    shell.write("mine/appearance.ini", "bar_height = 50\nbar_position = bottom\nbar_margin = 3\n");
+    wait("bottom", || {
+        (height() == 56 && rect(bar).top > top && rect(panel).bottom <= rect(bar).top + 56).then_some(())
+    });
+    assert_eq!(shell.window(true), Some(bar));
+    assert_eq!(shell.window(false), Some(panel));
+    shell.write("mine/appearance.ini", "bar_height = -8\n");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(height(), 56);
+    assert_eq!(shell.window(false), Some(panel));
+    shell.write("mine/appearance.ini", "# keep\npreset = Carbon\n");
+    wait("top", || (height() == 36 && rect(bar).top == top).then_some(()));
+    shell.command("appearance");
+    wait("editor", || (rect(panel).right - rect(panel).left == 526 + 112).then_some(()));
+    let saved = || std::fs::read_to_string(&file).unwrap_or_default();
+    click(panel, 56 + 260, 56 + 160); // Pearl
+    wait("preset persisted", || saved().contains("preset = Pearl").then_some(()));
+    assert!(saved().contains("# keep"));
+    assert_eq!(height(), 58);
+    click(panel, 56 + 165, 56 + 83); // Bar
+    std::thread::sleep(Duration::from_millis(350));
+    let y = 56 + 20 + 34 + 14 + 34 + 14 + 8 + 48 + 22;
+    post(panel, WM_LBUTTONDOWN, 1, 56 + 292, y);
+    wait("live drag", || (height() != 58).then_some(()));
+    assert!(!saved().contains("bar_height"));
+    post(panel, WM_MOUSEMOVE, 1, 56 + 450, y);
+    wait("end of slider", || (height() == 84).then_some(()));
+    post(panel, WM_LBUTTONUP, 0, 56 + 450, y);
+    wait("gesture persisted", || saved().contains("bar_height = 64").then_some(()));
+    assert_eq!(shell.window(false), Some(panel));
+    shell.write("mine/appearance.ini", "left =\nright = probe\npreset = Iris\n");
+    wait("layout change", || (height() == 72).then_some(()));
+    assert_eq!(shell.window(false), Some(panel));
+    std::fs::remove_file(file).unwrap();
+    wait("inherit", || (height() == 50).then_some(()));
+    assert_eq!(shell.window(true), Some(bar));
+}
+
+#[test]
+fn the_editor_can_move_and_hide_the_last_widget_then_restore_it() {
+    let shell = Shell::start().run();
+    let bar = wait("bar", || shell.window(true));
+    shell.command("page appearance Widgets");
+    let editor = wait("editor", || shell.window(false));
+    let file = shell.dir.join("mine/appearance.ini");
+    let saved = || std::fs::read_to_string(&file).ok();
+    // First row on the Widgets page, with 56 pixels of shadow on all sides.
+    let row = 56 + 116 + 34 + 6 + 23;
+    click(editor, 56 + 405, row);
+    wait("probe on right", || saved().filter(|t| t.contains("right = probe")));
+    click(editor, 56 + 464, row);
+    wait("empty bar", || saved().filter(|t| !t.contains("probe")));
+    assert_eq!(shell.window(false), Some(editor));
+    click(editor, 56 + 135, 56 + 461); // Revert
+    wait("inherited layout", || saved().filter(String::is_empty));
+    assert_eq!(shell.window(true), Some(bar));
+    click(bar, 60, 25);
+    assert_eq!(shell.mark("click"), "one");
 }

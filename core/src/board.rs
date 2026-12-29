@@ -126,7 +126,7 @@ impl Board {
             }
             self.placed.push(Placed { piece, copy, last: None });
         }
-        (self.start, self.time) = (Instant::now(), time);
+        (self.start, self.time) = (Instant::now(), crate::glide::duration(time));
         self.step();
         for o in old {
             let _ = unsafe { DwmUnregisterThumbnail(o.copy) };
@@ -148,6 +148,9 @@ impl Board {
     }
 
     fn progress(&self) -> f32 {
+        if crate::glide::calm() {
+            return 1.0;
+        }
         ease(self.start.elapsed().as_secs_f32() * 1000.0 / self.time.max(1.0))
     }
 

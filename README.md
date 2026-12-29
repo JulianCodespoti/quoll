@@ -33,6 +33,7 @@ screen is a handful of small Lua files that change as you save them.
 - **One search for everything.** Apps, files, settings, open windows, `15% of 80`, `5pm london in tokyo`, `timer 10 min tea`, `restart spotify`, and your own commands.
 - **A window manager that keeps its word.** Workspaces for each monitor, groups behind tabs, a scratchpad, an overview, and everything back in its place after a restart.
 - **The small things too.** Notifications, clipboard history, emoji, screenshots, volume, a dock, and one panel for monitors, down to their brightness.
+- **Make it yours.** Search **Appearance** or click the palette in Control Centre for six looks, live sliders and widget placement. [One small file](docs/settings.md#appearance) works for both you and your agent.
 - **Made for agents.** A short [`AGENTS.md`](AGENTS.md), [prompts](prompts/README.md) for the usual tasks, and commands that let an agent see its work without touching your screen.
 
 <p align="center">
@@ -99,6 +100,10 @@ Follow prompts/install.md and set Tileshell up on this PC.
 
 ```text
 Follow prompts/make-it-mine.md. Look at what I use, ask me a few questions, and fit it to me.
+```
+
+```text
+Follow prompts/appearance.md. Match this screenshot, but keep my clock centred and turn off motion.
 ```
 
 ```text

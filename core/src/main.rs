@@ -75,7 +75,7 @@ static MEMORY: pages::Pages = pages::Pages;
 
 const HELP: &str = "\
 tileshell live                      run on the desktop
-tileshell widget <name> [steps]     draw one widget and its panel, enlarged, to shots/<name>.png
+tileshell widget <name> [steps]     draw a widget or appearance, enlarged, to shots/<name>.png
 tileshell preview                   draw the whole screen to shots/preview.png
 tileshell check                     load every widget and report problems
 tileshell send <command>            tell the running shell: search, quit, a widget's name, or
@@ -154,13 +154,29 @@ fn send(h: HWND, text: &str) {
     unsafe { SendMessageW(h, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&d as *const _ as isize))) };
 }
 
-/// Tells the shell which config files were edited, once the writing has paused.
+/// Tells the shell which config files were edited, without sleeping for a timer tick.
 fn watch(dir: PathBuf) {
     let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
         let Some(mut w) = folder::Watch::new(&dir, true, None) else { return };
         while let Some(names) = w.wait(None) {
-            let mut files = w.gather(names, Duration::from_millis(60));
-            files.retain(|f| f.ends_with(".lua"));
+            // An editor may first truncate or rename the original out of the way. A complete
+            // replacement never waits. Give an empty or missing file one chance to settle.
+            let transient = names.iter().any(|f| {
+                (f.ends_with(".lua") || f.eq_ignore_ascii_case(script::appearance::FILE))
+                    && !dir.join(f).metadata().is_ok_and(|m| m.len() > 0)
+            });
+            let mut files = if transient {
+                let mut files = names;
+                if let Some(more) = w.wait(Some(Duration::from_millis(4))) {
+                    files.extend(more);
+                }
+                w.gather(files, Duration::ZERO)
+            } else {
+                w.gather(names, Duration::ZERO)
+            };
+            files.retain(|f| {
+                f.to_ascii_lowercase().ends_with(".lua") || f.eq_ignore_ascii_case(script::appearance::FILE)
+            });
             if !files.is_empty() {
                 hub::post(hub::Note::Edited(files));
             }
@@ -229,6 +245,9 @@ fn main() {
             bench::open(Path::new(&option("--log").unwrap_or("bench.log".into())));
             let mut app = start(Mode::Away);
             watch(config);
+            if let Some(dir) = script::home() {
+                watch(dir);
+            }
             app.frame();
             bench::stamp("first_frame");
             app.set_query("settings");
@@ -263,12 +282,12 @@ fn main() {
                 }
                 // Data from the network may take a moment to bring the widget up.
                 for _ in 0..100 {
-                    if app.visible(name) {
+                    if name == "appearance" || app.visible(name) {
                         break;
                     }
                     app.pump(Duration::from_millis(100));
                 }
-                if !args.iter().any(|a| a == "--click") && app.has_panel(name) {
+                if name == "appearance" || !args.iter().any(|a| a == "--click") && app.has_panel(name) {
                     app.toggle_panel(name);
                 }
                 // The steps run in the order they were written.

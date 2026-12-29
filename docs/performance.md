@@ -48,6 +48,7 @@ slowest hundredth, and no added delay for keys or the mouse that could be told f
 
 | | |
 |---|---|
+| `python bench/reload.py` | Atomic rename to completion of the next parked frame (including watcher, reload and layered-window submission), with a disposable overlay. Six warm-ups then 60 samples per scenario. `--scenario click` measures a posted preset click through save and submission; `--scale 1.5` exercises 150% scaling. Does not time physical scan-out, Explorer work-area negotiation or real client resizing |
 | `bench run` | One scripted scenario in windows far outside the screen: starting, typing, opening, animating, resting. Safe while the PC is used, but close games |
 | `bench live` | The whole shell with its window manager on a hidden desktop: memory and work at rest |
 | `bench windows` | Presses real keys and counts the frames Windows really shows, with desktop duplication. Needs the screen; nobody may touch the PC, and it stops when somebody does |

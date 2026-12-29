@@ -268,7 +268,8 @@ impl App {
         let (w, h) = self.kit.measure(&e, width * k);
         let scene = self.kit.scene("banner", &e, w, h);
         let edge = (self.script.theme.number("bar_margin") * k) as i32;
-        let mut place = Rect::new(self.bars[bar].area.w - edge - scene.w, self.bars[bar].surface.h, scene.w, scene.h);
+        let mut place =
+            Rect::new(self.bars[bar].area.w - edge - scene.w, self.panel_top(bar, scene.h), scene.w, scene.h);
         // An open panel is what the user is busy with; the card stands beside it.
         if let Some(p) = self
             .panel
@@ -279,7 +280,11 @@ impl App {
             if left >= edge {
                 place.x = left;
             } else {
-                place.y = p.place.bottom() + (8.0 * k) as i32;
+                place.y = if self.script.theme.bottom {
+                    p.place.y - place.h - (8.0 * k) as i32
+                } else {
+                    p.place.bottom() + (8.0 * k) as i32
+                };
             }
         }
         if let Some(p) = self.news.card.as_mut().filter(|p| !p.closing) {

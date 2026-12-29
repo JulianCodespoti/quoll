@@ -39,6 +39,14 @@ Glass is a copy of the wallpaper, blurred once by the helper to 160 × 90 and st
 
 Every bar, panel and dock is as large as its own monitor wants it (`App::on`).
 
+### Appearance
+
+`ReadDirectoryChangesW` wakes the existing folder watch. Drain queued names without a timer; merge the data-only `appearance.ini`
+using `shell/looks.lua` over the normal Lua tables. Validate theme, layout and windows together. `app/appearance.rs` resizes and
+repositions the existing layered surfaces, remaps the open panel by widget and monitor, and presents the new frame without a hide/show.
+The centred `shell/customise.lua` panel exists only on demand. Its controls submit the same text as a file edit, in memory during a drag;
+a sibling-file rename commits the gesture. Disk echoes don't start a second redraw. Extra blur is two sliding sums on the wallpaper map.
+
 ## Who has what: `desk.rs`
 
 `desk.rs` alone holds where every window belongs, which monitor and workspace are in use, and who has the keyboard. It knows nothing of

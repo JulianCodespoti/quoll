@@ -610,3 +610,73 @@ fn windows_come_back_after_a_restart() {
     assert_eq!(unsafe { WaitForSingleObject(shell.hProcess, 0) }, WAIT_TIMEOUT);
     assert!(!d.state().is_empty());
 }
+
+#[test]
+fn changing_edges_refits_real_tiles_and_keeps_the_same_bar() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Hidden::new();
+    let home = d.dir.join("mine");
+    std::fs::create_dir(&home).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../shell");
+    for f in ["looks.lua", "customise.lua", "widgets/clock.lua"] {
+        std::fs::copy(source.join(f), d.dir.join(f)).unwrap();
+    }
+    std::fs::write(d.dir.join("layout.lua"), "return { center = {'clock'}, other = { center = {'clock'} } }").unwrap();
+    let a = d.open("tile");
+    // Only the child inherits our test overlay. All launches are serialised by TURN.
+    let old = std::env::var_os("TILESHELL_HOME");
+    unsafe {
+        std::env::set_var("TILESHELL_CACHE", d.dir.join("cache"));
+        std::env::set_var("TILESHELL_HOME", &home);
+    }
+    d.live();
+    unsafe {
+        if let Some(value) = old {
+            std::env::set_var("TILESHELL_HOME", value);
+        } else {
+            std::env::remove_var("TILESHELL_HOME");
+        }
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    let initial = d.after("", "one tile", |s| s.iter().any(|w| w.key == a));
+    let top = of(&initial, a).at;
+    let bar = d
+        .shell_windows()
+        .into_iter()
+        .find(|h| {
+            let (_, [x, y, w, h]) = real(h.0 as isize);
+            x <= top[0] && top[0] < x + w && y < top[1] && top[1] - y < 240 && w > 400 && h > 25 && h < 240
+        })
+        .expect("bar above the tile");
+    let key = bar.0 as isize;
+    let y = real(key).1[1];
+    let mut ms = Vec::new();
+    for n in 0..24 {
+        let bottom = n % 2 == 0;
+        let tmp = home.join("look.tmp");
+        std::fs::write(
+            &tmp,
+            if bottom { "preset = Lagoon\nbar_height = 46\ngaps_out = 16\nborder = 0\n" } else { "preset = Orbit\n" },
+        )
+        .unwrap();
+        let start = Instant::now();
+        std::fs::rename(tmp, home.join("appearance.ini")).unwrap();
+        loop {
+            let (visible, rect) = real(key);
+            assert!(visible, "the bar disappeared");
+            if (rect[1] > y) == bottom {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(3), "edge did not change: {rect:?}");
+            std::thread::yield_now();
+        }
+        ms.push(start.elapsed().as_secs_f64() * 1000.);
+        let current = d.after("", "work area follows the bar", |s| {
+            let at = of(s, a).at;
+            if bottom { at[1] < top[1] && at[1] + at[3] < top[1] + top[3] } else { at == top }
+        });
+        let (_, r) = real(a);
+        assert!((of(&current, a).at[1] - r[1]).abs() <= 12);
+    }
+    println!("Atomic save to observed edge on the hidden desktop (ms): {ms:.3?}");
+}

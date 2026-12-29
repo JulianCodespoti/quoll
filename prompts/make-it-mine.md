@@ -13,6 +13,8 @@ and terminal, monitors (`./tileshell.exe screens`), folders with projects. Do no
 - What do you do every day that takes more than one step? (these become search commands)
 - Dark and calm as it is, or another accent colour or wallpaper?
 
+For appearance, follow [appearance.md](appearance.md): `appearance.ini` overrides colours, spacing and widget lists without touching Lua.
+
 **Write only what differs from the shipped files**, with a short comment where a choice is not obvious: `keys.lua`, `commands.lua`, `dock.lua`,
 `windows.lua`, `theme.lua`, `layout.lua`, and widgets. Before you invent something, look whether it exists: `./tileshell.exe find <words>`.
 

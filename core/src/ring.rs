@@ -40,6 +40,17 @@ impl Ring {
         }
     }
 
+    pub fn restyle(&mut self, line: i32, colors: (Color, Color)) {
+        if line == 0 {
+            self.hide();
+        }
+        self.line = line;
+        self.colors = colors;
+        if let Some((area, alpha)) = self.drawn.take() {
+            self.show(area, alpha, self.scale);
+        }
+    }
+
     /// Draws the ring around `r`. Nothing is redrawn while only the place changes. True when anything did.
     pub fn show(&mut self, r: Rect, alpha: u8, scale: f32) -> bool {
         let same = self.drawn.is_some_and(|(d, _)| (d.w, d.h) == (r.w, r.h)) && self.scale == scale;

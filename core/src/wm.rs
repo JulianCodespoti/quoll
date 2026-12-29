@@ -482,21 +482,25 @@ impl Wm {
 
     /// Takes new settings from an edited file.
     pub fn configure(&mut self, set: Settings) {
-        if self.set.gaps.border != set.gaps.border {
-            self.ring = Ring::new(set.gaps.border, set.ring, true);
-        } else {
-            self.ring.recolor(set.ring);
-        }
-        self.landing.recolor(set.ring);
-        if self.set.quiet != set.quiet {
+        let ring = (set.gaps.border, set.ring) != (self.set.gaps.border, self.set.ring);
+        let fit =
+            (set.gaps, set.top, set.bottom, set.tile) != (self.set.gaps, self.set.top, self.set.bottom, self.set.tile);
+        let quiet = set.quiet != self.set.quiet;
+        self.set = set;
+        if quiet {
             for &key in self.wins.keys() {
-                wnd::hairline(key, Some(set.quiet));
+                wnd::hairline(key, Some(self.set.quiet));
             }
         }
-        self.desk.dress(set.look());
-        self.set = set;
-        self.cut_swatches();
-        self.arrange(Motion::Flow);
+        if ring {
+            self.ring.restyle(self.set.gaps.border, self.set.ring);
+            self.landing.restyle(3, self.set.ring);
+            self.cut_swatches();
+        }
+        if fit || ring {
+            self.desk.dress(self.set.look());
+            self.arrange(Motion::None);
+        }
     }
 
     /// Fits the windows into the room there is now.
@@ -1496,7 +1500,13 @@ impl Wm {
             }
         }
         let moving = held.is_some() || self.set.motion && !matches!(motion, Motion::None);
-        let time = |t: f32| if self.set.motion && !matches!(motion, Motion::Hand | Motion::None) { t } else { 0.0 };
+        let time = |t: f32| {
+            if self.set.motion && !matches!(motion, Motion::Hand | Motion::None) {
+                crate::glide::duration(t)
+            } else {
+                0.0
+            }
+        };
         let order: HashMap<Key, usize> = self.desk.stack().into_iter().enumerate().map(|(i, s)| (s.0, i + 1)).collect();
         let bar = crate::win::bar();
         let tabs = self.desk.tabs();

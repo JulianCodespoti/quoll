@@ -26,9 +26,14 @@ return {
   selected = "#ffffff1c",
   edge = "#ffffff17",
 
-  -- 0 turns every animation off, whatever Windows is set to.
+  -- Animation duration: 0 for still, 1 for normal.
   motion = 1,
 
+  font = "Inter",
+  font_scale = 1,
+  blur = 0, -- extra softening of the frosted wallpaper map
+  bar_position = "top",
+  bar_radius = 32,
   bar_height = 34,
   bar_margin = 8,
   gap = 8,

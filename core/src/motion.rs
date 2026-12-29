@@ -3,7 +3,7 @@
 //! knows which pixels changed, so that nothing else is drawn.
 
 use crate::gfx::{Canvas, Color, Rect};
-use crate::glide::{Glide, calm};
+use crate::glide::{Glide, calm, duration};
 use crate::text::Style;
 use crate::ui::{Draw, Item, Kit, Scene};
 use std::collections::HashMap;
@@ -96,7 +96,7 @@ impl Way {
 
     fn at(&self, now: Instant) -> Look {
         let ms = now.saturating_duration_since(self.start).as_secs_f32() * 1000.0 - self.wait;
-        if ms >= self.time {
+        if calm() || ms >= self.time {
             return self.to;
         }
         if ms <= 0.0 {
@@ -180,6 +180,12 @@ impl Live {
             }
         }
         if !lively || calm() {
+            // An instant replacement (e.g. a preset) ends the old press, too. Don't keep
+            // drawing its release for 280 ms or make the next input wait on the compositor.
+            for g in &mut self.glows {
+                g.on = Glide::still(g.on.to);
+                g.down = Glide::still(g.down.to);
+            }
             self.lost = Rect::new(0, 0, old.w.max(self.scene.w), old.h.max(self.scene.h));
             self.ghosts.clear();
             self.ways = self.scene.items.iter().map(|i| Way::rest(Look::of(i), now)).collect();
@@ -207,8 +213,8 @@ impl Live {
                     from,
                     to,
                     start: now,
-                    wait: if turn == 0.0 { 0.0 } else { 40.0 },
-                    time: 240.0,
+                    wait: if turn == 0.0 { 0.0 } else { duration(40.0) },
+                    time: duration(240.0),
                     drawn: None,
                 });
                 continue;
@@ -247,7 +253,7 @@ impl Live {
                 to,
                 start: now,
                 wait: 0.0,
-                time,
+                time: duration(time),
                 drawn: if count || curve { None } else { w.drawn },
             });
         }
@@ -255,7 +261,8 @@ impl Live {
             if known.get(&i.key) == Some(&n) {
                 let from = ways[n].at(now);
                 let to = Look { alpha: 0.0, ..from.shift(-turn * 0.6, 0.0) };
-                self.ghosts.push((i, Way { from, to, start: now, wait: 0.0, time: 130.0, drawn: ways[n].drawn }));
+                self.ghosts
+                    .push((i, Way { from, to, start: now, wait: 0.0, time: duration(130.0), drawn: ways[n].drawn }));
             }
         }
         // Someone who clicks very fast must not fill the memory with what fades.
@@ -341,7 +348,7 @@ impl Live {
         if self.held.is_some_and(|h| h.0 == key) {
             w.from.value += v - w.to.value;
         } else {
-            (w.from, w.start, w.wait, w.time) = (w.at(now), now, 0.0, if calm() { 0.0 } else { 130.0 });
+            (w.from, w.start, w.wait, w.time) = (w.at(now), now, 0.0, duration(130.0));
         }
         w.to.value = v;
         self.held = Some((key, v));
@@ -469,6 +476,17 @@ impl Live {
                     );
                 }
                 Draw::Ring { line, .. } => c.ring(r, *line, l.value, one.fade(0.2), one),
+                Draw::Slider { line: Some(line), .. } => {
+                    let h = line.round().max(1.0) as i32;
+                    let d = (r.h * 3 / 4).min(r.w).max(1);
+                    let track = Rect::new(r.x, r.y + (r.h - h) / 2, r.w, h);
+                    c.fill(track, *line, l.two.fade(l.alpha));
+                    c.level(track, *line, l.value, one);
+                    let x = r.x + ((r.w - d) as f32 * l.value.clamp(0., 1.)).round() as i32;
+                    let knob = Rect::new(x, r.y + (r.h - d) / 2, d, d);
+                    c.shadow(knob.shift(0, 1), d as f32 * 0.12, 0.38 * l.alpha);
+                    c.fill(knob, d as f32 / 2., Color::rgb(255, 255, 255).fade(l.alpha));
+                }
                 Draw::Slider { radius, .. } => {
                     c.fill(r, *radius, l.two.fade(l.alpha));
                     c.level(r, *radius, l.value, one);
@@ -575,7 +593,13 @@ mod tests {
             items: vec![Item {
                 key: 7,
                 rect: Rect::new(0, 0, 300, 40),
-                draw: Draw::Slider { value: v, radius: 9.0, tint: Color::rgb(1, 1, 1), track: Color::default() },
+                draw: Draw::Slider {
+                    value: v,
+                    line: None,
+                    radius: 9.0,
+                    tint: Color::rgb(1, 1, 1),
+                    track: Color::default(),
+                },
             }],
             hits: vec![Hit {
                 key: 7,
@@ -611,6 +635,10 @@ mod tests {
         l.show(slider(0.51), true, None, 1.0);
         finish(&mut l);
         assert_eq!(l.ways[0].drawn.unwrap().value, 0.51);
+        l.press(Some(0));
+        l.press(None);
+        l.show(slider(0.2), false, None, 1.0);
+        assert!(!l.step().1, "a replaced scene should not keep animating the previous press");
     }
 
     #[test]

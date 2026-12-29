@@ -136,7 +136,7 @@ impl App {
         let edge = (56.0 * k) as i32;
         let room = Rect::new(
             o.area.x + edge,
-            o.area.y + self.bars[o.bar].surface.h + gap / 2,
+            o.area.y + if self.script.theme.bottom { 0 } else { self.bars[o.bar].surface.h } + gap / 2,
             o.area.w - 2 * edge,
             o.area.h - self.bars[o.bar].surface.h - gap - edge / 2,
         );

@@ -10,6 +10,7 @@ pub const MAP_H: usize = 90;
 pub struct Wall {
     /// Red, green, blue in 8.8 fixed point, row by row.
     map: Vec<[u16; 3]>,
+    softened: Option<(usize, Vec<[u16; 3]>)>,
 }
 
 impl Wall {
@@ -19,16 +20,53 @@ impl Wall {
             return None;
         }
         let at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
-        Some(Wall { map: (0..MAP_W * MAP_H).map(|i| [at(i * 6), at(i * 6 + 2), at(i * 6 + 4)]).collect() })
+        Some(Wall {
+            softened: None,
+            map: (0..MAP_W * MAP_H).map(|i| [at(i * 6), at(i * 6 + 2), at(i * 6 + 4)]).collect(),
+        })
     }
 
     pub fn plain(c: Color) -> Wall {
-        Wall { map: vec![[c.r, c.g, c.b].map(|v| (v as u16) << 8); MAP_W * MAP_H] }
+        Wall { softened: None, map: vec![[c.r, c.g, c.b].map(|v| (v as u16) << 8); MAP_W * MAP_H] }
+    }
+
+    /// Two sliding sums over the small wallpaper map. The default needs no second copy.
+    pub fn soften(&mut self, radius: usize) {
+        if self.softened.as_ref().map_or(0, |s| s.0) == radius {
+            return;
+        }
+        self.softened = None;
+        if radius == 0 {
+            return;
+        }
+        let pass = |src: &[[u16; 3]], w: usize, h: usize| {
+            let mut out = vec![[0; 3]; w * h];
+            for y in 0..h {
+                let row = &src[y * w..];
+                let mut sum = [0u32; 3];
+                for x in 0..=2 * radius {
+                    for (s, v) in sum.iter_mut().zip(row[x.saturating_sub(radius)]) {
+                        *s += v as u32;
+                    }
+                }
+                for x in 0..w {
+                    out[x * h + y] = sum.map(|v| (v / (2 * radius + 1) as u32) as u16);
+                    for (c, s) in sum.iter_mut().enumerate() {
+                        *s += row[(x + radius + 1).min(w - 1)][c] as u32;
+                        *s -= row[x.saturating_sub(radius)][c] as u32;
+                    }
+                }
+            }
+            out
+        };
+        let across = pass(&self.map, MAP_W, MAP_H);
+        self.softened = Some((radius, pass(&across, MAP_H, MAP_W)));
     }
 
     /// The glass behind `r`, given in screen pixels: wallpaper light under a dark tint.
     /// The sheen is strongest at `top` and gone `span` pixels below it.
     pub fn frost(&self, r: Rect, screen: (i32, i32), tint: Color, light: f32, top: i32, span: i32) -> Frost {
+        let map = self.softened.as_ref().map_or(&self.map, |s| &s.1);
         let mut cells = Vec::with_capacity((half(r.w) * half(r.h)) as usize);
         let axis = |v: i32, span: i32, cells: usize| {
             let p = ((v as f32 + 0.5) / span as f32 * cells as f32 - 0.5).clamp(0.0, (cells - 1) as f32);
@@ -40,7 +78,7 @@ impl Wall {
         let base = [tint.r, tint.g, tint.b].map(|v| ((v as u32) << 8) * (256 - l));
         for y in (r.y..r.bottom()).step_by(2) {
             let (j, fy) = axis(y, screen.1, MAP_H);
-            let (up, low) = (&self.map[j * MAP_W..], &self.map[(j + 1) * MAP_W..]);
+            let (up, low) = (&map[j * MAP_W..], &map[(j + 1) * MAP_W..]);
             let sheen = (20 * (span - (y - top)).max(0) / span.max(1)) as u32;
             for &(i, fx) in &xs {
                 let c = |k: usize| {
@@ -152,4 +190,26 @@ fn blur(src: &[f32], w: usize, h: usize, r: i32) -> Vec<f32> {
             .collect()
     };
     pass(&pass(src, true), false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extra_blur_is_reversible_and_does_not_accumulate() {
+        let mut wall = Wall::plain(Color::rgb(30, 67, 110));
+        wall.map[0] = [0; 3];
+        let first = |wall: &Wall| wall.frost(Rect::new(0, 0, 4, 4), (160, 90), Color::default(), 1., 0, 40).pixel(0, 0);
+        let default = first(&wall);
+        wall.soften(7);
+        let softer = first(&wall);
+        assert_ne!(softer, default);
+        wall.soften(24);
+        wall.soften(7);
+        assert_eq!(first(&wall), softer);
+        wall.soften(0);
+        assert_eq!(first(&wall), default);
+        assert!(wall.softened.is_none());
+    }
 }

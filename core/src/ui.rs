@@ -90,7 +90,7 @@ pub enum Draw {
     Text { text: String, style: Style, color: Color },
     Icon { name: String, solid: bool, color: Color },
     Ring { value: f32, line: f32, tint: Color },
-    Slider { value: f32, radius: f32, tint: Color, track: Color },
+    Slider { value: f32, line: Option<f32>, radius: f32, tint: Color, track: Color },
     Graph { values: Vec<f32>, line: f32, tint: Color },
     Image { key: String, radius: f32, alpha: f32 },
 }
@@ -188,6 +188,10 @@ impl Kit {
     /// The size an element wants, in device pixels, given the width on offer.
     pub fn measure(&mut self, e: &El, room: f32) -> Size {
         let k = self.scale;
+        // Fixed-size controls do not need a walk of their contents until placement.
+        if let (Some(w), Some(h)) = (e.width, e.height) {
+            return (w * k, h * k);
+        }
         let (px, py) = (e.pad.0 * k, e.pad.1 * k);
         let gap = e.gap * k;
         let inner = (e.width.map_or(room, |w| w * k) - 2.0 * px).max(0.0);
@@ -197,7 +201,13 @@ impl Kit {
                 let sizes: Vec<Size> = e.children.iter().map(|c| self.measure(c, inner)).collect();
                 let rows = self.row_widths(e, &sizes, inner);
                 // A shrunk child may need a second look, for wrapped columns inside it.
-                let h = e.children.iter().zip(&rows).map(|(c, w)| self.measure(c, *w).1).fold(0.0, f32::max);
+                let h = e
+                    .children
+                    .iter()
+                    .zip(&rows)
+                    .zip(&sizes)
+                    .map(|((c, w), size)| if *w < size.0 { self.measure(c, *w).1 } else { size.1 })
+                    .fold(0.0, f32::max);
                 (sizes.iter().map(|s| s.0).sum::<f32>() + gaps, h)
             }
             Kind::Column => {
@@ -332,7 +342,13 @@ impl Kit {
                     out.items.push(Item {
                         key,
                         rect,
-                        draw: Draw::Slider { value: v, radius, tint: e.color, track: e.fill.unwrap_or_default() },
+                        draw: Draw::Slider {
+                            value: v,
+                            line: e.line.map(|v| v * k),
+                            radius,
+                            tint: e.color,
+                            track: e.fill.unwrap_or_default(),
+                        },
                     });
                 }
                 let sizes: Vec<Size> = e.children.iter().map(|c| self.measure(c, iw)).collect();

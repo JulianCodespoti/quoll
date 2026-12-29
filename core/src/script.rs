@@ -1,6 +1,8 @@
 //! Widgets are Lua files. Each runs in an environment of its own; a view that reads a source is run
 //! again when that source changes.
 
+pub mod appearance;
+
 use crate::act;
 use crate::gfx::Color;
 use crate::hub::{self, Value};
@@ -13,12 +15,20 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+#[derive(PartialEq)]
 pub struct Theme {
+    pub font: String,
+    pub bottom: bool,
     colors: HashMap<String, Color>,
     numbers: HashMap<String, f32>,
 }
 
 impl Theme {
+    pub fn strip(&self, hidden: bool) -> (f32, f32) {
+        let height = if hidden { 0.0 } else { self.number("bar_height") + self.number("bar_margin") };
+        if self.bottom { (0.0, height) } else { (height, 0.0) }
+    }
+
     pub fn color(&self, name: &str) -> Color {
         self.colors.get(name).copied().or_else(|| Color::parse(name)).unwrap_or(Color::rgb(255, 0, 255))
     }
@@ -30,7 +40,7 @@ impl Theme {
 /// Widget names for the left, middle and right of a bar.
 pub type Sides = [Vec<String>; 3];
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct Layout {
     pub main: Sides,
     /// For the bars on the other monitors.
@@ -117,6 +127,7 @@ pub struct Script {
     /// While set, the user's own files are left out.
     plain: std::cell::Cell<bool>,
     pub theme: Theme,
+    pub appearance: appearance::Appearance,
 }
 
 fn number(v: &mlua::Value) -> Option<f32> {
@@ -310,9 +321,20 @@ impl Script {
             lua,
             dir: dir.into(),
             plain: Default::default(),
-            theme: Theme { colors: HashMap::new(), numbers: HashMap::new() },
+            appearance: Default::default(),
+            theme: Theme { font: String::new(), bottom: false, colors: HashMap::new(), numbers: HashMap::new() },
         };
-        s.theme = s.sure(Script::read_theme)?;
+        if let Err(e) = s.initial() {
+            eprintln!("{e}");
+            s.appearance.error = Some(e);
+        }
+        s.theme = match s.read_theme() {
+            Ok(theme) => theme,
+            Err(e) => {
+                s.appearance.error = Some(e);
+                s.sure(Script::read_theme)?
+            }
+        };
         Ok(s)
     }
 
@@ -335,6 +357,20 @@ impl Script {
     }
 
     fn eval(&self, file: &str) -> Result<Table, String> {
+        self.overlay(file, self.appearance.layer.as_ref())
+    }
+
+    fn overlay(&self, file: &str, layer: Option<&Table>) -> Result<Table, String> {
+        let base = self.base(file)?;
+        if !self.plain.get() && matches!(file, "theme.lua" | "layout.lua" | "windows.lua") {
+            if let Some(t) = layer {
+                return guarded(|| merge(file, base, t.get(file.trim_end_matches(".lua"))?));
+            }
+        }
+        Ok(base)
+    }
+
+    fn base(&self, file: &str) -> Result<Table, String> {
         let shipped = self.dir.join(file);
         let Some(own) = self.own(file) else { return evaluate(&self.lua, &shipped, file) };
         let name = format!("your {file}");
@@ -346,17 +382,25 @@ impl Script {
         merge(file, evaluate(&self.lua, &shipped, file)?, own).map_err(|e| format!("{name}: {e}"))
     }
 
-    pub fn load_theme(&mut self) -> Result<(), String> {
-        self.theme = self.read_theme()?;
-        Ok(())
+    fn read_theme(&self) -> Result<Theme, String> {
+        Self::theme_from(&self.eval("theme.lua")?)
     }
 
-    fn read_theme(&self) -> Result<Theme, String> {
-        let t = self.eval("theme.lua")?;
+    fn theme_from(t: &Table) -> Result<Theme, String> {
+        let mut font = "Inter".to_string();
+        let mut bottom = false;
         let (mut colors, mut numbers) = (HashMap::new(), HashMap::new());
         for pair in t.pairs::<String, mlua::Value>() {
             let (k, v) = pair.map_err(|e| e.to_string())?;
             match v {
+                mlua::Value::String(s) if k == "font" => font = s.to_string_lossy(),
+                mlua::Value::String(s) if k == "bar_position" => {
+                    bottom = match s.to_string_lossy().as_str() {
+                        "top" => false,
+                        "bottom" => true,
+                        _ => return Err("theme.lua: bar_position must be top or bottom".into()),
+                    };
+                }
                 mlua::Value::String(s) => {
                     let s = s.to_string_lossy();
                     colors.insert(k.clone(), Color::parse(&s).ok_or(format!("theme.lua: {k} is not a colour"))?);
@@ -366,22 +410,57 @@ impl Script {
                 }
             }
         }
-        Ok(Theme { colors, numbers })
+        if !numbers.contains_key("bar_height") {
+            return Err("theme.lua: bar_height is required".into());
+        }
+        numbers.entry("font_scale".into()).or_insert(1.0);
+        numbers.entry("bar_radius".into()).or_insert(32.0);
+        for (key, low, high) in [
+            ("bar_height", 26., 64.),
+            ("bar_margin", 0., 32.),
+            ("gap", 0., 32.),
+            ("bar_radius", 0., 32.),
+            ("panel_radius", 0., 40.),
+            ("blur", 0., 24.),
+            ("motion", 0., 2.),
+            ("font_scale", 0.8, 1.25),
+            ("panel_light", 0., 1.),
+            ("glass_light", 0., 1.),
+            ("dock_light", 0., 1.),
+        ] {
+            if numbers.get(key).is_some_and(|v| !(low..=high).contains(v)) || colors.contains_key(key) {
+                return Err(format!("theme.lua: {key} must be {low} to {high}"));
+            }
+        }
+        if numbers.contains_key("bar_position") || numbers.contains_key("font") || font.trim().is_empty() {
+            return Err("theme.lua: font and bar_position must be names".into());
+        }
+        Ok(Theme { colors, numbers, font, bottom })
     }
 
     pub fn load_layout(&self) -> Result<Layout, String> {
-        let t = self.eval("layout.lua")?;
+        Self::layout_from(&self.eval("layout.lua")?)
+    }
+
+    fn layout_from(t: &Table) -> Result<Layout, String> {
         let sides = |t: &Table| -> Result<Sides, String> {
             let list = |k: &str| {
                 t.get::<Option<Vec<String>>>(k)
                     .map(Option::unwrap_or_default)
                     .map_err(|e| format!("layout.lua: {k}: {e}"))
             };
-            Ok([list("left")?, list("center")?, list("right")?])
+            let sides = [list("left")?, list("center")?, list("right")?];
+            let mut seen = HashSet::new();
+            for n in sides.iter().flatten() {
+                if n.is_empty() || n.contains(['/', '\\', ':']) || n == "appearance" || !seen.insert(n) {
+                    return Err(format!("layout.lua: invalid or repeated widget {n:?}"));
+                }
+            }
+            Ok(sides)
         };
         let other = t.get::<Option<Table>>("other").map_err(|e| format!("layout.lua: other: {e}"))?;
         let game = t.get::<Option<Vec<String>>>("game").map_err(|e| format!("layout.lua: game: {e}"))?;
-        Ok(Layout { game, main: sides(&t)?, other: other.as_ref().map(sides).transpose()?.unwrap_or_default() })
+        Ok(Layout { game, main: sides(t)?, other: other.as_ref().map(sides).transpose()?.unwrap_or_default() })
     }
 
     /// How notifications look while they come in: `width`, `time` in seconds, and a view of the list.
@@ -460,14 +539,22 @@ impl Script {
     }
 
     pub fn load_windows(&self) -> Result<wm::Settings, String> {
-        let t = self.eval("windows.lua")?;
+        Self::windows_from(&self.eval("windows.lua")?, &self.theme)
+    }
+
+    fn windows_from(t: &Table, theme: &Theme) -> Result<wm::Settings, String> {
         let read = || -> mlua::Result<wm::Settings> {
-            let whole = |k: &str, or: i32| t.get::<Option<i32>>(k).map(|v| v.unwrap_or(or));
+            let whole = |k: &str, or: i32, high: i32| {
+                let v = t.get::<Option<i32>>(k)?.unwrap_or(or);
+                if !(0..=high).contains(&v) {
+                    return Err(mlua::Error::runtime(format!("{k} must be 0 to {high}")));
+                }
+                Ok(v)
+            };
             let yes = |k: &str| t.get::<Option<bool>>(k).map(|v| v.unwrap_or(true));
             let color =
-                |k: &str, or: Color| t.get::<Option<String>>(k).map(|c| c.map_or(or, |name| self.theme.color(&name)));
-            let active = color("active", self.theme.color("accent"))?;
-            crate::games::set_launchers(t.get::<Option<Vec<String>>>("launchers")?.unwrap_or_default());
+                |k: &str, or: Color| t.get::<Option<String>>(k).map(|c| c.map_or(or, |name| theme.color(&name)));
+            let active = color("active", theme.color("accent"))?;
             let mut rules = Vec::new();
             for r in t.get::<Option<Vec<Table>>>("rules")?.unwrap_or_default() {
                 rules.push(Rule {
@@ -480,23 +567,25 @@ impl Script {
                     size: r.get::<Option<Vec<i32>>>("size")?.filter(|s| s.len() == 2).map(|s| (s[0], s[1])),
                 });
             }
-            Ok(wm::Settings {
+            let settings = wm::Settings {
                 gaps: Gaps {
-                    inner: whole("gaps_in", 6)?,
-                    outer: whole("gaps_out", 12)?,
-                    border: whole("border", 2)?,
+                    inner: whole("gaps_in", 6, 40)?,
+                    outer: whole("gaps_out", 12, 64)?,
+                    border: whole("border", 2, 10)?,
                     tabs: 24,
                 },
                 tile: yes("tile")?,
                 follow_mouse: yes("follow_mouse")?,
                 icons: yes("desktop_icons")?,
-                motion: self.theme.number("motion") != 0.0,
+                motion: theme.number("motion") != 0.0,
                 ring: (active, color("active_to", active)?),
-                quiet: color("inactive", self.theme.color("glass"))?,
+                quiet: color("inactive", theme.color("glass"))?,
                 rules,
-                top: self.theme.number("bar_height") + self.theme.number("bar_margin"),
-                bottom: 0.0,
-            })
+                top: theme.strip(false).0,
+                bottom: theme.strip(false).1,
+            };
+            crate::games::set_launchers(t.get::<Option<Vec<String>>>("launchers")?.unwrap_or_default());
+            Ok(settings)
         };
         read().map_err(|e| format!("windows.lua: {}", explain(&e.to_string())))
     }
@@ -557,7 +646,27 @@ impl Script {
             Some(h) => format!("yours    {}\n", h.display()),
             None => "yours    not in use, for a folder was named\n".into(),
         };
+        if let Some(e) = &self.appearance.error {
+            return Err(e.clone());
+        }
         let layout = self.load_layout()?;
+        let w = self.load_windows()?;
+        if !self.appearance.raw.is_empty() {
+            out += &format!("yours    appearance.ini\n{}\n", self.appearance.raw);
+        }
+        out += &format!(
+            "\n{} bar, {} high, margin {}, gap {}, font {} x{}, motion {}, border {}, gaps {} / {}\n",
+            if self.theme.bottom { "bottom" } else { "top" },
+            self.theme.number("bar_height"),
+            self.theme.number("bar_margin"),
+            self.theme.number("gap"),
+            self.theme.font,
+            self.theme.number("font_scale"),
+            self.theme.number("motion"),
+            w.gaps.border,
+            w.gaps.inner,
+            w.gaps.outer
+        );
         let mut widgets: Vec<String> =
             layout.main.iter().chain(&layout.other).flatten().map(|n| format!("widgets/{n}.lua")).collect();
         widgets.sort();
@@ -607,7 +716,15 @@ impl Script {
     pub fn panel(&self, w: &mut Widget, about: Value, screen: usize) -> Result<Option<El>, String> {
         let Some(f) = &w.panel else { return Ok(None) };
         hub::record();
-        let out = guarded(|| f.call::<Option<Table>>((about, screen)));
+        let out = if w.name == "appearance" {
+            guarded(|| {
+                let editor = self.appearance.editor.as_ref().ok_or_else(|| mlua::Error::runtime("editor closed"))?;
+                editor.set("error", self.appearance.error.as_deref())?;
+                f.call::<Option<Table>>((about, screen, editor.clone()))
+            })
+        } else {
+            guarded(|| f.call::<Option<Table>>((about, screen)))
+        };
         w.panel_reads = hub::recorded();
         self.tree(out, &w.name, Kind::Column)
     }

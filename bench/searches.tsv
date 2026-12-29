@@ -252,3 +252,5 @@ timer 1:30	Timer for 1 minute 30 seconds
 tileshell settings	Tileshell: my settings
 quit tileshell	Tileshell: quit
 restart tileshell	Tileshell: restart
+appearance	Appearance
+customise	Appearance
