@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A question, or something you built
+    url: https://github.com/JulianCodespoti/graphite-shell/discussions
+    about: Widgets, settings and ideas live in Discussions.
+  - name: A security problem
+    url: https://github.com/JulianCodespoti/graphite-shell/security/advisories/new
+    about: Please report it privately, never in an issue.

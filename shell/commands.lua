@@ -1,0 +1,170 @@
+-- What search can do besides opening apps and files. Your own go into %APPDATA%/Graphite/commands.lua: a list like the one below, of
+-- just what is new or different. One with a title from here takes its place; with `run = false` it is gone.
+local function settings(title, page, icon, keywords)
+  return { title = title, detail = "Settings", icon = icon, keywords = keywords,
+    run = function() action.open("ms-settings:" .. page) end }
+end
+
+-- A folder everyone knows by name.
+local function folder(title, icon, place, keywords)
+  return { title = title, detail = "Folders", icon = icon, keywords = keywords or "", run = function() action.open(place) end }
+end
+
+-- Other words for an app. An underscore stands for a space.
+local function also(app, keywords)
+  return { title = app, app = true, icon = "", keywords = keywords, run = function() end }
+end
+
+-- A place on the web, for whoever types all of its name.
+local function site(title, address, keywords)
+  return { title = title, whole = true, icon = "globe", keywords = keywords, run = function() action.open("https://" .. address) end }
+end
+
+return {
+  also("Google Chrome", "browser internet web"),
+  also("Firefox", "browser internet web ff"),
+  also("Microsoft Edge", "browser internet web"),
+  also("Brave", "browser internet web"),
+  also("Terminal", "console shell wt windows_terminal"),
+  also("Command Prompt", "command_line"),
+  also("Git Bash", "git"),
+  also("Visual Studio Code", "editor vs text_editor"),
+  also("Visual Studio 2022", "vs_2022"),
+  also("Notepad++", "npp np++"),
+  also("Discord", "chat messages dc"),
+  also("Microsoft Teams", "ms_teams"),
+  also("Spotify", "music songs player"),
+  also("Media Player", "video_player"),
+  also("File Explorer", "files explorer folders file_manager my_files"),
+  also("Task Manager", "tasks processes"),
+  also("Resource Monitor", "system_monitor"),
+  also("Task Scheduler", "scheduled_tasks"),
+  also("Settings", "windows_settings pc_settings"),
+  also("Clock", "timer alarm stopwatch stop_watch set_alarm"),
+  also("Windows Security", "defender windows_defender antivirus virus_scan exclusions"),
+  also("Snipping Tool", "record_screen screen_recorder screen_recording screen_record"),
+  also("Sound Recorder", "voice_recorder record_audio"),
+  also("Disk Cleanup", "clean_up_disk clean_disk cleanup"),
+  also("Remote Desktop Connection", "rdp remote_desktop"),
+  also("Character Map", "special_characters"),
+  also("Windows Memory Diagnostic", "memory_test"),
+  also("Hyper-V Manager", "hyperv hyper_v"),
+  also("NVIDIA App", "geforce nvidia_driver gpu_driver nvidia_control_panel"),
+  also("AMD Software꞉ Adrenalin Edition", "amd"),
+  also("Realtek Audio Console", "equalizer"),
+  also("7-Zip File Manager", "7zip unzip zip"),
+  also("System Informer", "process_explorer process_hacker"),
+  also("Paint", "draw photo_editor"),
+  also("PowerPoint", "ppt slides"),
+  also("Microsoft Clipchamp", "video_editor"),
+  also("Microsoft Store", "app_store"),
+
+  -- Whatever is typed goes to a coding agent: the first that is installed of omp, claude and codex. A second value names the folder with your
+  -- projects ("website: make the header smaller" then works in website), a third the program.
+  { title = "Ask an agent", takes = true, icon = "sparkles", run = function(words) action.ask_agent(words) end },
+
+  { title = "Displays", icon = "monitor", keywords = "display settings screen monitors arrange position resolution hdr refresh rate hz brightness contrast scaling scale rotate turn portrait main", run = function() action.toggle "displays" end },
+  { title = "Turn on all monitors", icon = "monitor-check", keywords = "monitor screens screen extend second both", run = function() action.screens "all" end },
+  { title = "Close all apps", sure = true, icon = "circle-x", keywords = "quit everything kill running take off", run = function() action.close_apps {} end },
+
+  site("YouTube", "www.youtube.com", "yt"),
+  site("Gmail", "mail.google.com", "mail email"),
+  site("Reddit", "www.reddit.com"),
+  site("GitHub", "github.com", "gh"),
+  site("ChatGPT", "chatgpt.com", "gpt"),
+  site("Claude", "claude.ai"),
+  site("Google", "www.google.com"),
+  site("Google Maps", "maps.google.com", "maps"),
+  site("Google Drive", "drive.google.com", "gdrive"),
+  site("Google Calendar", "calendar.google.com", "gcal"),
+  site("Facebook", "www.facebook.com", "fb"),
+  site("Instagram", "www.instagram.com", "insta"),
+  site("X", "x.com", "twitter"),
+  site("Amazon", "www.amazon.com"),
+  site("eBay", "www.ebay.com"),
+  site("Stack Overflow", "stackoverflow.com", "stackoverflow"),
+  site("Hacker News", "news.ycombinator.com", "hn"),
+  site("Speedtest", "www.speedtest.net", "speed_test internet_speed"),
+  site("docs.rs", "docs.rs"),
+  site("Twitch", "www.twitch.tv"),
+  site("Netflix", "www.netflix.com"),
+  site("Wikipedia", "en.wikipedia.org", "wiki"),
+
+  folder("Downloads", "download", "shell:Downloads"),
+  folder("Documents", "file-text", "shell:Personal", "docs"),
+  folder("Pictures", "image", "shell:My Pictures", "photos images"),
+  folder("Videos", "film", "shell:My Video", "movies"),
+  folder("My music", "disc-3", "shell:My Music"),
+  folder("Desktop", "monitor", "shell:Desktop"),
+  folder("Recycle Bin", "trash", "shell:RecycleBinFolder", "trash deleted bin"),
+  folder("This PC", "hard-drive", "shell:MyComputerFolder", "my computer drives disks"),
+  { title = "Empty the Recycle Bin", sure = true, icon = "trash", keywords = "empty recycle bin trash delete for good",
+    run = function() action.task("Recycle Bin", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue; 'It is empty.'") end },
+
+  settings("Night light", "nightlight", "moon", "blue warm screen on off"),
+  settings("Sound", "sound", "volume-2", "audio volume speaker output headset microphone"),
+  settings("Bluetooth & devices", "bluetooth", "bluetooth", "bt pair connect controller headphones on off"),
+  settings("Sign-in options", "signinoptions", "key-round", "password pin"),
+  settings("Wi-Fi", "network-wifi", "wifi", "wifi wireless wlan internet password connect on off"),
+  settings("Network & internet", "network", "globe", "ethernet ip address dns connection"),
+  settings("Notifications", "notifications", "bell", "banners focus on off"),
+  settings("Power", "powersleep", "power", "options energy sleep performance screen timeout"),
+  settings("Storage", "storagesense", "hard-drive", "disk space cleanup free up"),
+  settings("Installed apps", "appsfeatures", "package", "uninstall remove delete programs features and"),
+  settings("Default apps", "defaultapps", "app-window", "browser open with"),
+  settings("Startup apps", "startupapps", "rocket", "autostart boot login programs start up folder"),
+  settings("Recovery", "recovery", "rotate-ccw", "factory reset reinstall restore pc advanced startup safe mode uefi bios"),
+  settings("Volume mixer", "apps-volume", "sliders-horizontal", "app sound audio loudness"),
+  settings("Windows Update", "windowsupdate", "refresh-cw", "update updates upgrade patch check install pc"),
+  settings("Personalisation", "personalization", "palette", "theme wallpaper background colours accent colour"),
+  settings("Mouse", "mousetouchpad", "mouse", "pointer speed cursor sensitivity scroll acceleration dpi"),
+  settings("Keyboard", "typing", "keyboard", "typing layout input"),
+  settings("Date & time", "dateandtime", "clock", "timezone clock"),
+  settings("Language & region", "regionlanguage", "languages", "language"),
+  settings("Camera", "camera", "camera", "webcam"),
+  settings("Location", "privacy-location", "map-pin", "gps"),
+  settings("Printers & scanners", "printers", "printer", "printer add"),
+  settings("Airplane mode", "network-airplanemode", "plane", "flight"),
+  { title = "Device Manager", detail = "Settings", icon = "cpu", keywords = "drivers driver update hardware", run = function() action.open("devmgmt.msc") end },
+  { title = "Environment variables", detail = "Settings", icon = "variable", keywords = "env variable path edit", run = function() action.run("rundll32.exe sysdm.cpl,EditEnvironmentVariables") end },
+  { title = "Change screen saver", detail = "Settings", icon = "monitor", keywords = "screensaver", run = function() action.run("control.exe desk.cpl,,1") end },
+  { title = "Windows features", detail = "Settings", icon = "package", keywords = "optional", run = function() action.open("optionalfeatures.exe") end },
+  { title = "User Account Control", detail = "Settings", icon = "shield", keywords = "uac", run = function() action.open("UserAccountControlSettings.exe") end },
+  { title = "Restart Explorer", icon = "refresh-cw", keywords = "windows", run = function() action.task("Explorer", "Stop-Process -Name explorer; 'It has started again.'") end },
+  { title = "Hosts file", icon = "file-text", keywords = "", run = function() action.open("C:/Windows/System32/drivers/etc/hosts") end },
+  settings("Dark mode", "colors", "moon", "theme light"),
+  { title = "Quick settings", icon = "sliders-horizontal", keywords = "control panel centre", run = function() action.toggle("quick") end },
+  settings("Privacy & security", "privacy", "shield", "permissions"),
+  settings("About this PC", "about", "info", "specs system version build name ram processor"),
+
+  { title = "Do not disturb", icon = "bell-off", keywords = "quiet dnd silence notifications cards on off focus mode", run = function() action.notice("quiet") end },
+  { title = "Mute or unmute", icon = "volume-x", keywords = "sound silence off", run = function() action.toggle_mute() end },
+  { title = "Mute or unmute microphone", icon = "mic-off", keywords = "mic", run = function() action.toggle_mic() end },
+  { title = "Play or pause", icon = "play", keywords = "music media song resume stop", run = function() action.media("toggle") end },
+  { title = "Next track", icon = "skip-forward", keywords = "music media song skip", run = function() action.media("next") end },
+  { title = "Previous track", icon = "skip-back", keywords = "music media song last back", run = function() action.media("previous") end },
+  { title = "Take a screenshot", icon = "camera", keywords = "snip capture print screen printscreen", run = function() action.toggle("snip") end },
+  { title = "Latest screenshots", icon = "image", keywords = "captures snips pictures last recent", run = function() action.toggle("screenshots") end },
+  folder("Folder of screenshots", "image", "shell:Screenshots"),
+  { title = "Coding agents", icon = "sparkles", keywords = "ai omp", run = function() action.toggle("agents") end },
+  { title = "Connections", icon = "waypoints", keywords = "tailscale warp vpn cloudflare", run = function() action.toggle("connections") end },
+  { title = "Task Manager", icon = "activity", keywords = "processes kill cpu ram memory usage force quit close", run = function() action.open("taskmgr.exe") end },
+  { title = "Disk Management", icon = "hard-drive", keywords = "partition format drive letter", run = function() action.open("diskmgmt.msc") end },
+  { title = "Overview of all windows", icon = "layout-grid", keywords = "task view expose workspaces mission control", run = function() action.toggle("overview") end },
+  { title = "Clipboard history", icon = "clipboard", keywords = "copied paste clips copy", run = function() action.toggle("clipboard") end },
+  { title = "Emoji", icon = "face-slightly-smiling", keywords = "smiley symbols emoticon", run = function() action.toggle("emoji") end },
+  { title = "All shortcuts", icon = "keyboard", keywords = "shortcuts keys hotkeys bindings keyboard keybinds keybindings list cheatsheet", run = function() action.search("?") end },
+  { title = "Tray icons", icon = "inbox", keywords = "background programs notification area", run = function() action.toggle("tray") end },
+  { title = "Notifications centre", icon = "bell", keywords = "action center", run = function() action.toggle("notices") end },
+  { title = "Wallpaper: ribbons", icon = "image", keywords = "background desktop picture", run = function() action.wallpaper("ribbons-left.jpg", "ribbons-right.jpg") end },
+  { title = "Sleep", icon = "moon", keywords = "suspend standby pc computer mode go", run = function() action.power("sleep") end },
+  { title = "Restart", sure = true, icon = "rotate-ccw", keywords = "reboot pc computer now", run = function() action.power("restart") end },
+  { title = "Shut down", sure = true, icon = "power", keywords = "turn off pc computer power", run = function() action.power("off") end },
+  { title = "Sign out", sure = true, icon = "log-out", keywords = "log off out logoff logout leave", run = function() action.power("sign out") end },
+  { title = "Lock", icon = "lock", keywords = "away", run = function() action.lock() end },
+
+  -- The shell itself
+  { title = "Graphite: my settings", icon = "folder", keywords = "config configure customise customize preferences shell", run = function() action.shell "settings" end },
+  { title = "Graphite: restart", icon = "refresh-cw", keywords = "reload shell", run = function() action.shell "restart" end },
+  { title = "Graphite: quit", sure = true, icon = "circle-x", keywords = "exit stop shell taskbar back", run = function() action.shell "quit" end },
+}

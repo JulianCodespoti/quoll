@@ -1,0 +1,254 @@
+this pc	This PC
+downloads	Downloads
+documents	Documents
+pictures	Pictures
+recycle bin	Recycle Bin
+empty recycle bin	Empty the Recycle Bin
+calculator	Calculator
+calc	Calculator
+15% of 80	12
+1,5*3	4.5
+sqrt(16)	4
+3 km in miles	1.86
+wifi	Wi-Fi
+bluetooth	Bluetooth
+volume 30	Set volume to 30%
+mute	Mute or unmute
+mute mic	Mute or unmute microphone
+night light	Night light
+display	Display
+resolution	Display
+dark mode	Dark mode
+clipboard	Clipboard history
+emoji	Emoji
+screenshot	Take a screenshot
+screenshots	Latest screenshots
+overview	Overview of all windows
+notifications	Notifications
+restart	Restart
+reboot	Restart
+shutdown	Shut down
+shut down	Shut down
+sleep	Sleep
+lock	Lock
+sign out	Sign out
+log out	Sign out
+windows update	Windows Update
+task manager	Task Manager
+tasks	Task Manager
+device manager	Device Manager
+sound	Sound
+github.com	Open github.com
+%appdata%	Roaming
+all shortcuts	All shortcuts
+shortcuts	All shortcuts
+hotkeys	All shortcuts
+wallpaper	Wallpaper
+printer	Printers
+uninstall	Installed apps
+best pizza near me	Ask an agent
+close	-Close all apps
+re	-Restart
+sh	-Shut down
+stop	Play or pause
+abc.net.au	Open abc.net.au
+localhost:3000	Open localhost:3000
+192.168.1.1	Open 192.168.1.1
+run.sh	-Open run.sh
+5 pounds in kg	2.2
+update	Windows Update
+updates	Windows Update
+dark	Dark mode
+about this pc	About this PC
+date & time	Date & time
+2026-12-26	1988
+set environment variables	-Ask
+turn off bluetooth	Bluetooth & devices
+turn off notifications	-Ask
+logoff	Sign out
+logout	Sign out
+version	About this PC
+update windows	Windows Update
+update settings	Windows Update
+open windows update	Windows Update
+turn off wifi	Wi-Fi
+screen	Display
+screen settings	Display
+shell:startup	Open shell:startup
+ms-settings:display	Open ms-settings:display
+\\laptop\share	Open \\laptop\share
+5'11 in cm	-Ask
+5 ft 11 in cm	-Ask
+youtube	YouTube
+gmail	Gmail
+reddit	Reddit
+quiet	Do not disturb
+dnd	Do not disturb
+do not disturb	Do not disturb
+mute	Mute or unmute
+audio	Sound
+yt	YouTube
+gh	GitHub
+open youtube	YouTube
+open gmail	Gmail
+sto	Storage
+turn off sound	Mute or unmute
+shut	Shut down
+screenshots folder	Folder of screenshots
+screenshot folder	Folder of screenshots
+mic	Mute or unmute microphone
+snip	Take a screenshot
+picture	Pictures
+notification	Notifications
+connection	Connections
+wallpaper	Wallpaper
+sleep pc	Sleep
+restart pc	Restart
+turn off pc	Shut down
+c:\	C:
+c:	C:
+12*3+	-Search the web
+c++	-36
+downloads folder	Downloads
+documents folder	Documents
+pictures folder	Pictures
+music folder	My music
+videos folder	Videos
+keyboard shortcuts	All shortcuts
+shutdown pc	Shut down
+lock pc	Lock
+bt	Bluetooth & devices
+connect controller	Bluetooth & devices
+programs and features	Installed apps
+installed programs	Installed apps
+apps and features	Installed apps
+delete program	Installed apps
+free up space	Storage
+free space	Storage
+network settings	Network & internet
+connect to wifi	Wi-Fi
+flight mode	Airplane mode
+hosts file	Hosts file
+hosts	Hosts file
+hz	Display
+monitor settings	Display
+scaling	Display
+dark theme	Dark mode
+accent colour	Personalisation
+screensaver	Change screen saver
+screen timeout	Power
+force quit	Task Manager
+force close	Task Manager
+cpu usage	Task Manager
+ram usage	Task Manager
+memory usage	Task Manager
+startup programs	Startup apps
+startup folder	Startup apps
+start up	Startup apps
+path variable	Environment variables
+edit path	Environment variables
+device manger	Device Manager
+drivers	Device Manager
+update drivers	Device Manager
+driver update	Device Manager
+copy history	Clipboard history
+restart explorer	Restart Explorer
+print screen	Take a screenshot
+last screenshot	Latest screenshots
+recent screenshots	Latest screenshots
+focus mode	Do not disturb
+restart now	Restart
+power off	Shut down
+sleep mode	Sleep
+go to sleep	Sleep
+power options	Power
+uefi	Recovery
+safe mode	Recovery
+dpi	Mouse
+keyboard layout	Keyboard
+change language	Language & region
+clock settings	Date & time
+printer settings	Printers & scanners
+camera settings	Camera
+location settings	Location
+change password	Sign-in options
+change pin	Sign-in options
+pin	Sign-in options
+windows features	Windows features
+uac	User Account Control
+update pc	Windows Update
+ebay	eBay
+twitter	X
+stackoverflow	Stack Overflow
+stack overflow	Stack Overflow
+hn	Hacker News
+previous song	Previous track
+previous track	Previous track
+last song	Previous track
+docs	Documents
+quick settings	Quick settings
+set volume to 40	Set volume to 40
+volume to 20	Set volume to 20
+shutdwon	Shut down
+2**10	1024
+5 times 6	30
+100 divided by 4	25
+10 plus 5	15
+20 minus 3	17
+20 percent of 150	30
+80 is what percent of 200	40
+1.5k * 2	3000
+sqrt 144	12
+square root of 16	4
+5 squared	25
+5!	120
+17 mod 5	2
+0xff	255
+255 in hex	0xff
+0b1010	10
+255 to binary	0b11111111
+1e3*2	2000
+30 degrees celsius in fahrenheit	86
+2 months in days	60.8
+100 mbps in mb/s	12.5
+100 usd	-Ask
+usd	-Ask
+usd aud	-Ask
+time in tokyo	-Ask
+time in london	-Ask
+time in new york	-Ask
+time tokyo	-Search the web
+what time is it in london	-Ask
+time now	-Search the web
+5pm london in sydney	-Ask
+3pm est to aest	-Ask
+utc time	-Search the web
+what day is it	-Ask
+days until christmas	-Search the web
+days until new year	-Search the web
+days until 1 jan	-Search the web
+days till christmas	-Search the web
+days until 2027-03-01	-Search the web
+days since 2026-01-01	-Search the web
+today + 30 days	-Ask
+30 days from now	-Ask
+90 days from today	-Ask
+date in 2 weeks	-Ask
+2 weeks from today	-Ask
+what week is it	-Ask
+christmas day 2027	-Ask
+speed test	Speedtest
+timer 10 minutes	Timer for 10 minutes
+set timer 5 min	Timer for 5 minutes
+alarm 7am	Timer for 7:00
+remind me in 10 minutes to call mum	Remind me: Call mum
+remind me to feed the cat at 5pm	Remind me: Feed the cat
+remind me tomorrow at 9am to run	Remind me: Run
+remind me at 5 to call mum	Remind me: Call mum
+stop music	Play or pause
+timer 1h30m	Timer for 1 hour 30 minutes
+timer 10 minutes pizza	Remind me: Pizza
+timer 1:30	Timer for 1 minute 30 seconds
+graphite settings	Graphite: my settings
+quit graphite	Graphite: quit
+restart graphite	Graphite: restart

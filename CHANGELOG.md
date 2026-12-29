@@ -1,0 +1,19 @@
+# Changelog
+
+What a user notices, newest first. The form is that of [Keep a Changelog](https://keepachangelog.com), the numbers follow
+[Semantic Versioning](https://semver.org). While they begin with 0, a new minor version may change settings; it is then said here how.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-29
+
+The first public version.
+
+- Bars on every monitor, each at its own scale, made of Lua widgets: workspaces, clock, notifications, timers, coding agents, screenshots,
+  media, games, connections, microphone, headset, system load, displays, tray, control centre.
+- Search for apps, settings, files, sums, units, money, times and dates, timers, commands and open windows.
+- A tiling window manager with workspaces for each monitor, groups behind tabs, a scratchpad and focus that follows the mouse.
+- A dock, an overview of all windows, clipboard history, emoji and screenshots.
+- A panel for monitors: drag them into place, set size, rate, scale, rotation, colour and brightness.
+- Your own settings in a folder apart, laid over the shipped ones.
+- Prompts for coding agents: to set it up, to fit it to you, to extend it, and to build your own from nothing.

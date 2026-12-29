@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.webp binary
+*.ttc binary
+# Data, not code
+shell/assets/*.tsv linguist-generated
+Cargo.lock linguist-generated

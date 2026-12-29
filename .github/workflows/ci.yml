@@ -1,0 +1,59 @@
+# The same check that contributors run: check.ps1. To add one, change that script, not this file.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # A new Rust may bring new lints; better to hear of them here than in somebody's pull request.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: check.ps1
+        shell: pwsh
+        run: ./check.ps1
+      - name: Pictures of the widgets
+        shell: pwsh
+        run: |
+          foreach ($w in 'quick', 'displays', 'clock', 'stats') { ./graphite.exe widget $w --config shell }
+          ./graphite.exe preview --config shell
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: shots/
+          if-no-files-found: ignore
+
+  oldest-rust:
+    name: Oldest supported Rust
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: cargo check with the rust-version of Cargo.toml
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^rust-version = "(.+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $v --profile minimal --no-self-update
+          cargo "+$v" check --workspace --locked

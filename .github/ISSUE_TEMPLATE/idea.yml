@@ -1,0 +1,20 @@
+name: An idea
+description: Something Graphite should do.
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you do today, and how often?
+      description: The steps by hand. That says more than a solution.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would be better?
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked whether a widget or a command in my own settings can do it (prompts/new-widget.md, prompts/teach-search.md)
