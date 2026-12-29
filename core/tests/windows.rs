@@ -298,6 +298,45 @@ fn apart(a: &Seen, b: &Seen) -> bool {
 }
 
 #[test]
+fn switching_out_of_a_full_screen_window_keeps_its_size() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Hidden::new();
+    unsafe { std::env::set_var("TILESHELL_CACHE", d.dir.join("cache")) };
+    let editor = d.open("editor");
+    let game = d.there(|| unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("TileshellTest"),
+            w!("full screen"),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+        .0 as isize
+    });
+    let bounds = real(game);
+    d.live();
+    std::thread::sleep(Duration::from_millis(600));
+    d.after("", "two windows", |s| s.len() == 2 && of(s, game).is("Own"));
+    for k in [editor, game] {
+        d.after(&format!("window {k} focus"), "focus in order", |s| of(s, k).is("focused"));
+    }
+    for command in ["switch next", "switch previous"] {
+        d.after(command, "editor in front", |s| of(s, editor).is("focused") && of(s, game).is("Own"));
+        assert_eq!(real(game), bounds);
+        d.after("switch next", "full screen again", |s| of(s, game).is("focused"));
+        assert_eq!(real(game), bounds);
+    }
+}
+
+#[test]
 fn switching_back_and_forth_reveals_the_window_without_moving_the_tiles() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let d = Hidden::new();

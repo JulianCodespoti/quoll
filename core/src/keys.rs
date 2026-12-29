@@ -298,12 +298,12 @@ enum SwitchModifier {
 }
 
 impl SwitchModifier {
-    fn for_chord(mods: u32, swapped: bool, alt_gr: bool, game: bool) -> Option<Self> {
+    fn for_chord(mods: u32, swapped: bool, alt_gr: bool) -> Option<Self> {
         if alt_gr {
             return None;
         }
         match (mods & !SHIFT, swapped) {
-            (SUPER, true) | (ALT, false) if !game => Some(Self::Alt),
+            (SUPER, true) | (ALT, false) => Some(Self::Alt),
             (SUPER, false) | (ALT, true) => Some(Self::Win),
             _ => None,
         }
@@ -316,10 +316,10 @@ impl SwitchModifier {
         }
     }
 
-    fn route(self, vk: VIRTUAL_KEY, down: bool, held: (bool, bool), shift: bool, game: bool) -> SwitchAction {
+    fn route(self, vk: VIRTUAL_KEY, down: bool, held: (bool, bool), shift: bool) -> SwitchAction {
         let (left, right) = self.sides();
         // The hook runs before Windows updates the current key. If neither side is down yet, a release went missing.
-        if !(held.0 || held.1) || (game && self == Self::Alt) {
+        if !(held.0 || held.1) {
             return SwitchAction::Cancel;
         }
         if vk == left || vk == right {
@@ -353,7 +353,7 @@ fn switch_action(vk: VIRTUAL_KEY, down: bool, flags: KBDLLHOOKSTRUCT_FLAGS) -> S
     };
     let (left, right) = modifier.sides();
     let vk = if vk == VK_MENU { if flags.contains(LLKHF_EXTENDED) { VK_RMENU } else { VK_LMENU } } else { vk };
-    modifier.route(vk, down, (held(left), held(right)), vk == VK_TAB && down && held(VK_SHIFT), GAME.load(Relaxed))
+    modifier.route(vk, down, (held(left), held(right)), vk == VK_TAB && down && held(VK_SHIFT))
 }
 
 fn switch_key(vk: VIRTUAL_KEY) -> Option<usize> {
@@ -473,12 +473,11 @@ unsafe extern "system" fn keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
         }
         match look_up(k.vkCode | mods) {
             Some(n) if vk == VK_TAB && matches!(n as usize, SWITCH_NEXT | SWITCH_PREVIOUS) => {
-                let Some(modifier) =
-                    SwitchModifier::for_chord(mods, SWAPPED.load(Relaxed), alt_gr(), GAME.load(Relaxed))
-                else {
+                // Tab is a way out of a game. Once bound, the whole gesture belongs to the shell.
+                let Some(modifier) = SwitchModifier::for_chord(mods, SWAPPED.load(Relaxed), alt_gr()) else {
                     return next();
                 };
-                // A repeat of native Alt+Tab after the game lost focus must stay with Windows.
+                // Do not steal repeats of a Tab press that Windows has already seen.
                 if held(vk) {
                     return next();
                 }
@@ -560,18 +559,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn physical_alt_tab_in_either_direction_belongs_to_a_fullscreen_game() {
+    fn switching_uses_the_physical_modifier_in_both_directions() {
         use SwitchModifier::{Alt, Win};
 
         for shift in [0, SHIFT] {
-            assert_eq!(SwitchModifier::for_chord(SUPER | shift, true, false, false), Some(Alt));
-            assert_eq!(SwitchModifier::for_chord(SUPER | shift, true, false, true), None);
-            assert_eq!(SwitchModifier::for_chord(ALT | shift, false, false, true), None);
-            assert_eq!(SwitchModifier::for_chord(SUPER | shift, false, false, true), Some(Win));
-            assert_eq!(SwitchModifier::for_chord(ALT | shift, true, false, true), Some(Win));
+            assert_eq!(SwitchModifier::for_chord(SUPER | shift, true, false), Some(Alt));
+            assert_eq!(SwitchModifier::for_chord(ALT | shift, false, false), Some(Alt));
+            assert_eq!(SwitchModifier::for_chord(SUPER | shift, false, false), Some(Win));
+            assert_eq!(SwitchModifier::for_chord(ALT | shift, true, false), Some(Win));
         }
-        assert_eq!(SwitchModifier::for_chord(SUPER, false, true, false), None);
-        assert_eq!(SwitchModifier::for_chord(SUPER | CTRL, false, false, false), None);
+        assert_eq!(SwitchModifier::for_chord(SUPER, false, true), None);
+        assert_eq!(SwitchModifier::for_chord(SUPER | CTRL, false, false), None);
     }
 
     #[test]
@@ -580,21 +578,20 @@ mod tests {
 
         for modifier in [SwitchModifier::Alt, SwitchModifier::Win] {
             let (left, right) = modifier.sides();
-            assert_eq!(modifier.route(left, false, (true, true), false, false), Normal);
-            assert_eq!(modifier.route(right, false, (false, true), false, false), Accept);
-            assert_eq!(modifier.route(right, false, (true, true), false, false), Normal);
-            assert_eq!(modifier.route(left, false, (true, false), false, false), Accept);
-            assert_eq!(modifier.route(left, false, (false, false), false, false), Cancel);
-            assert_eq!(modifier.route(left, true, (false, false), false, false), Cancel);
+            assert_eq!(modifier.route(left, false, (true, true), false), Normal);
+            assert_eq!(modifier.route(right, false, (false, true), false), Accept);
+            assert_eq!(modifier.route(right, false, (true, true), false), Normal);
+            assert_eq!(modifier.route(left, false, (true, false), false), Accept);
+            assert_eq!(modifier.route(left, false, (false, false), false), Cancel);
+            assert_eq!(modifier.route(left, true, (false, false), false), Cancel);
         }
-        assert_eq!(SwitchModifier::Alt.route(VK_LMENU, false, (true, false), false, true), Cancel);
     }
 
     #[test]
     fn navigation_is_captured_without_stealing_unrelated_chords() {
         use SwitchAction::{Cancel, Keep, Normal};
 
-        let event = |key, down, shift| SwitchModifier::Win.route(key, down, (true, false), shift, false);
+        let event = |key, down, shift| SwitchModifier::Win.route(key, down, (true, false), shift);
         assert_eq!(event(VK_LSHIFT, true, false), Normal);
         assert_eq!(event(VK_TAB, true, false), Keep(SWITCH_NEXT));
         assert_eq!(event(VK_TAB, true, true), Keep(SWITCH_PREVIOUS));
@@ -653,6 +650,7 @@ mod tests {
         assert!(
             !for_the_game(VK_1, SUPER)
                 && !for_the_game(VK_TAB, SUPER)
+                && !for_the_game(VK_TAB, SUPER | SHIFT)
                 && !for_the_game(VK_ESCAPE, SUPER)
                 && !for_the_game(VK_S, ALT)
         );

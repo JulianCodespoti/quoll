@@ -142,7 +142,7 @@ impl Strip {
         let Some((wm, screen)) = app
             .wm
             .as_ref()
-            .and_then(|wm| wm.desk().monitors().get(wm.desk().at()).map(|s| (wm, s)))
+            .and_then(|wm| wm.desk().monitors().get(wm.desk().switcher_monitor()).map(|s| (wm, s)))
             .filter(|_| app.mode == Mode::Live && !order.is_empty())
         else {
             *self = Self::default();

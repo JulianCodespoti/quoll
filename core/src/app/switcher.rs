@@ -101,7 +101,7 @@ impl App {
     pub(super) fn refresh_switcher(&mut self) {
         let (Some(s), Some(w)) = (&mut self.switcher, &self.wm) else { return };
         s.prune(|k| w.desk().has(k));
-        if s.order.is_empty() || w.desk().get(w.focused()).is_some_and(|i| i.full() == wm::Full::Own) {
+        if s.order.is_empty() {
             self.cancel_switcher();
         } else if s.strip.is_some() {
             // A window can be minimised or become a game without leaving the list.

@@ -266,6 +266,16 @@ impl Desk {
         (self.focus(), self.wish)
     }
 
+    /// A game may own the display outright. Show the list on a free monitor without moving focus there.
+    pub fn switcher_monitor(&self) -> usize {
+        if self.focus().is_some_and(|k| self.items[&k].full == Full::Own) {
+            if let Some(i) = (0..self.monitors.len()).find(|&i| i != self.at && !self.covered(i)) {
+                return i;
+            }
+        }
+        self.at
+    }
+
     /// Windows for the switcher: the one in use first, then the last use of each window or dialog family.
     pub fn recent(&self) -> Vec<Key> {
         let focus = self.focus();
@@ -2203,6 +2213,30 @@ mod tests {
         d.take(1);
         let stack = d.stack();
         assert_eq!(stack.iter().find(|(k, _)| *k == 3), Some(&(3, true)));
+    }
+
+    #[test]
+    fn switching_out_of_a_game_does_not_need_to_move_or_minimise_it() {
+        let mut d = desk();
+        d.add(1, new(1, false, true));
+        let cover = Rect::new(0, 0, 2560, 1440);
+        d.add(2, New { own: true, spot: cover, ..new(101, true, true) });
+        assert_eq!((d.switcher_monitor(), d.at(), d.focus()), (0, 1, Some(2)));
+        let previous = d.recent()[1];
+        assert!(!d.switch_to(previous).warp);
+        assert_eq!((d.focus(), d.at(), d.rect(2)), (Some(1), 0, cover));
+        assert!(d.covered(1));
+        d.switch_to(2);
+        assert_eq!((d.focus(), d.at(), d.rect(2)), (Some(2), 1, cover));
+
+        // No second screen available for the list: the shortcut still works here.
+        d.screens(vec![screen("right", 0, true)]);
+        d.add(3, new(101, false, false));
+        d.switch_to(2);
+        assert_eq!(d.switcher_monitor(), 0);
+        d.switch_to(3);
+        assert_eq!((d.focus(), d.rect(2)), (Some(3), cover));
+        assert!(!d.covered(0));
     }
 
     #[test]
