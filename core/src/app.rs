@@ -492,7 +492,7 @@ impl App {
 
     /// Where the user is.
     fn here(&self) -> usize {
-        self.wm.as_ref().map_or(0, |w| self.bar_on(w.desk().at()))
+        self.wm.as_ref().map_or(0, |w| self.bar_on(w.command_monitor()))
     }
 
     fn raise_bars(&mut self) {
@@ -1129,9 +1129,6 @@ impl App {
             keys::SWITCH_ACCEPT | keys::SWITCH_CANCEL => return self.finish_switcher(n == keys::SWITCH_ACCEPT),
             _ => {}
         }
-        if let Some(w) = self.wm.as_mut().filter(|_| n != keys::LET_GO && n != keys::REST) {
-            w.follow_pointer();
-        }
         if let Some(w) = self.wm.as_mut().filter(|_| n >= keys::REST) {
             match n {
                 keys::LET_GO => w.let_go(),
@@ -1141,6 +1138,7 @@ impl App {
             return;
         }
         if let Some(w) = &mut self.wm {
+            w.follow_pointer();
             w.pressed();
         }
         // Escape lets a window in the hand go back.

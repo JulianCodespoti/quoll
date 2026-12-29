@@ -37,6 +37,8 @@ pub struct Item {
     full: Full,
     /// Rises with every use; the highest was used last.
     used: u64,
+    /// Hover changes the keyboard and recent order, not the order of overlapping windows.
+    raised: u64,
     /// Where it goes while it floats.
     spot: Rect,
     /// What it covers by itself, as games and films do. While it is minimised this says that it did; empty for any other.
@@ -52,9 +54,12 @@ pub struct Item {
 }
 
 impl Item {
-    /// When it was used last on the workspace it is on.
+    /// When it was last brought forward on the workspace it is on.
     fn turn(&self) -> u64 {
-        if self.passing { 0 } else { self.used + 1 }
+        if self.passing { 0 } else { self.raised + 1 }
+    }
+    pub fn hovered(&self) -> bool {
+        self.used != self.raised
     }
     pub fn pinned(&self) -> bool {
         self.pinned
@@ -314,6 +319,11 @@ impl Desk {
         self.monitors.iter().position(|m| m.area.has(x, y))
     }
 
+    /// A screen-local shortcut need not give the window underneath it the keyboard.
+    pub fn command_monitor(&self, pointer: Option<(i32, i32)>) -> usize {
+        pointer.and_then(|(x, y)| self.under(x, y)).unwrap_or(self.at)
+    }
+
     /// The same, or the nearest one where there is none, as below the edge of the screen.
     fn near(&self, x: i32, y: i32) -> Option<usize> {
         let far = |m: &Monitor| {
@@ -476,8 +486,13 @@ impl Desk {
             *used = (*used).max(self.items[k].turn());
             *dialogs |= f.len() > 1;
         }
-        let focus = self.focus();
-        let switched = focus.filter(|k| self.switched == Some(self.items[k].used) && self.tiled(*k));
+        let focus = match self.focus() {
+            Some(k) if self.items[&k].hovered() => {
+                seen.iter().map(|(k, _)| *k).max_by_key(|k| (self.items[k].turn(), *k))
+            }
+            other => other,
+        };
+        let switched = focus.filter(|k| self.switched == Some(self.items[k].raised) && self.tiled(*k));
         let target = std::cell::OnceCell::new();
         let level = |k| {
             let usual = self.level(k, focus);
@@ -745,6 +760,10 @@ impl Desk {
 
     /// Makes a window the one used last where it is. The window of a dialog comes right before it: it follows once that closes.
     fn uses(&mut self, k: Key) {
+        self.mark(k, true);
+    }
+
+    fn mark(&mut self, k: Key, raise: bool) {
         if !self.items.contains_key(&k) {
             return;
         }
@@ -753,6 +772,9 @@ impl Desk {
             self.clock += 1;
             let w = self.items.get_mut(&k).unwrap();
             (w.used, w.passing) = (self.clock, false);
+            if raise {
+                w.raised = w.used;
+            }
         }
     }
 
@@ -812,6 +834,7 @@ impl Desk {
                 small: new.small,
                 full,
                 used,
+                raised: used,
                 spot: new.spot,
                 cover: if new.own { new.spot } else { Rect::default() },
                 least: (0, 0),
@@ -838,12 +861,20 @@ impl Desk {
 
     /// The user, or a program on its own, went to this window. Its workspace comes into view if need be.
     pub fn went(&mut self, k: Key) -> Go {
+        self.activate(k, true)
+    }
+
+    pub fn hover(&mut self, k: Key) -> Go {
+        self.activate(k, false)
+    }
+
+    fn activate(&mut self, k: Key, raise: bool) -> Go {
         let Some(w) = self.items.get(&k) else { return Go::default() };
         if w.small {
             self.rise(k);
         }
         let place = self.items[&k].place;
-        self.uses(k);
+        self.mark(k, raise);
         let slide = self.bring(place);
         self.settle();
         Go { slide, ..Default::default() }
@@ -1016,6 +1047,7 @@ impl Desk {
             self.clock += 1;
             let w = self.items.get_mut(&k).unwrap();
             (w.place, w.full, w.old, w.pinned, w.passing, w.used) = (place, Full::No, None, false, false, self.clock);
+            w.raised = w.used;
             if let Some(m) = self.home(place) {
                 let spot = self.onto(self.items[&k].spot, m);
                 self.items.get_mut(&k).unwrap().spot = spot;
@@ -2096,6 +2128,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn commands_can_use_the_pointer_without_switching_keyboard_focus() {
+        let mut d = desk();
+        d.add(1, new(1, false, true));
+        d.add(2, new(101, false, true));
+        let before = d.wanted();
+        let order = d.recent();
+        let left = d.command_monitor(Some((-1, 400)));
+        assert_eq!(d.monitors()[left].place(), 1);
+        assert_eq!(d.command_monitor(Some((0, 400))), 1);
+        assert_eq!(d.command_monitor(None), 1);
+        assert_eq!(d.command_monitor(Some((42, -1))), 1);
+        assert_eq!((d.wanted(), d.recent()), (before, order));
+
+        d.attend(left);
+        d.run("workspace 3");
+        assert_eq!((d.here().place(), d.monitors()[1].place()), (3, 101));
+        d.switch_to(2);
+        assert_eq!((d.focus(), d.at()), (Some(2), 1));
+        assert_eq!(d.command_monitor(Some((-10, 20))), left);
+        assert_eq!(d.focus(), Some(2));
+    }
+
+    #[test]
+    fn hovering_changes_recent_order_but_not_stacking() {
+        let mut d = desk();
+        d.add(1, new(101, false, true));
+        d.add(2, new(101, true, true));
+        d.add(3, New { spot: Rect::new(600, 350, 800, 500), ..new(101, true, true) });
+        let before = d.stack();
+        d.hover(2);
+        assert_eq!(d.recent(), [2, 3, 1]);
+        assert_eq!(d.stack(), before);
+        d.hover(1);
+        assert_eq!(d.focus(), Some(1));
+        assert_eq!(d.stack(), before);
+        d.hover(2);
+        d.went(2);
+        assert_eq!(d.stack().last(), Some(&(2, true)));
+        d.switch_to(1);
+        let selected = d.stack();
+        d.add(4, new(1, false, false));
+        d.hover(4);
+        assert_eq!(d.focus(), Some(4));
+        assert_eq!(d.stack().into_iter().filter(|(k, _)| *k != 4).collect::<Vec<_>>(), selected);
     }
 
     #[test]

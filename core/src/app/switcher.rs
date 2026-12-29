@@ -9,7 +9,7 @@ const DELAY: u32 = 150;
 pub(super) struct Switcher {
     order: Vec<Key>,
     pick: usize,
-    // The monitor that had keyboard focus on the first Tab, before the strip's delay.
+    // Pick the monitor on the first Tab, before the strip's delay.
     origin: i32,
     strip: Option<Strip>,
 }
@@ -63,8 +63,9 @@ pub(super) fn binding(code: u32, run: &Run) -> Option<u32> {
 
 impl App {
     fn recent(&self, back: bool) -> Option<Switcher> {
-        let desk = self.wm.as_ref()?.desk();
-        let origin = desk.monitors().get(desk.at())?.id();
+        let wm = self.wm.as_ref()?;
+        let desk = wm.desk();
+        let origin = desk.monitors().get(wm.command_monitor())?.id();
         let mut order = desk.recent();
         order.retain(|&k| wnd::alive(k) && !wnd::hung(k));
         Switcher::choose(order, desk.focus(), origin, back)
