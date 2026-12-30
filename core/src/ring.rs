@@ -33,6 +33,13 @@ impl Ring {
         Ring { strips, drawn: None, line, colors, scale: 1.0 }
     }
 
+    pub fn recolor(&mut self, colors: (Color, Color)) {
+        if self.colors != colors {
+            self.colors = colors;
+            self.drawn = None;
+        }
+    }
+
     /// Draws the ring around `r`. Nothing is redrawn while only the place changes. True when anything did.
     pub fn show(&mut self, r: Rect, alpha: u8, scale: f32) -> bool {
         let same = self.drawn.is_some_and(|(d, _)| (d.w, d.h) == (r.w, r.h)) && self.scale == scale;
@@ -75,8 +82,6 @@ impl Ring {
         if !same {
             s.resize(p.w, p.h);
             let (from, to) = self.colors;
-            let ramp =
-                |x: i32, y: i32| from.mix(to, ((x - o.x) as f32 / o.w as f32 + (y - o.y) as f32 / o.h as f32) / 2.0);
             let canvas = s.canvas();
             for y in 0..p.h {
                 for x in 0..p.w {
@@ -91,7 +96,7 @@ impl Ring {
                         inside(fx, fy, o, radius + line as f32) * (1.0 - inside(fx, fy, r, radius))
                     };
                     canvas.px[(y * p.w + x) as usize] =
-                        if cover > 0.0 { ramp(sx, sy).premul((cover * 255.0) as u32) } else { 0 };
+                        if cover > 0.0 { from.diagonal(to, o, sx, sy).premul((cover * 255.0) as u32) } else { 0 };
                 }
             }
         }
@@ -117,5 +122,23 @@ impl Ring {
         for h in self.strips.iter().filter_map(|s| s.hwnd) {
             let _ = unsafe { SetWindowPos(h, Some(under), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stationary_window_repaints_when_its_focus_color_changes() {
+        let old = Color::rgb(122, 101, 214);
+        let accent = Color::rgb(126, 224, 192);
+        let mut ring = Ring::new(2, (old, old), false);
+        let r = Rect::new(60, 60, 480, 320);
+        ring.show(r, 255, 1.0);
+        assert_eq!(ring.strips[0].canvas().px[240], old.premul(255));
+        ring.recolor((accent, accent));
+        ring.show(r, 255, 1.0);
+        assert_eq!(ring.strips[0].canvas().px[240], accent.premul(255));
     }
 }

@@ -81,6 +81,12 @@ pub struct Win {
     back: Option<Instant>,
 }
 
+impl Win {
+    pub fn shown(&self) -> bool {
+        !self.hidden && !self.small && !self.owed && !self.fresh
+    }
+}
+
 enum Motion {
     None,
     Flow,
@@ -476,7 +482,17 @@ impl Wm {
 
     /// Takes new settings from an edited file.
     pub fn configure(&mut self, set: Settings) {
-        self.ring = Ring::new(set.gaps.border, set.ring, true);
+        if self.set.gaps.border != set.gaps.border {
+            self.ring = Ring::new(set.gaps.border, set.ring, true);
+        } else {
+            self.ring.recolor(set.ring);
+        }
+        self.landing.recolor(set.ring);
+        if self.set.quiet != set.quiet {
+            for &key in self.wins.keys() {
+                wnd::hairline(key, Some(set.quiet));
+            }
+        }
         self.desk.dress(set.look());
         self.set = set;
         self.cut_swatches();
@@ -1164,7 +1180,15 @@ impl Wm {
                 Verdict::Give(k) => wnd::focus(k),
                 Verdict::Went(k) => {
                     self.clicked = None;
-                    self.pointer = wnd::pointer();
+                    let at = wnd::pointer();
+                    // Windows can deliver its own hover activation before our mouse event.
+                    let hover = self.set.follow_mouse
+                        && !facts.button
+                        && !facts.held
+                        && at != self.pointer
+                        && self.desk.seen(k)
+                        && self.hit(at) == Some(k);
+                    self.pointer = at;
                     // Programs come forward when they start. After a restart that does not take the user along to their workspace.
                     if self.wins.get(&k).is_some_and(|w| w.back.is_some_and(|b| b.elapsed() < Duration::from_secs(8)))
                         && self.desk.shows(self.desk.get(k).unwrap().place()).is_none()
@@ -1172,7 +1196,7 @@ impl Wm {
                         self.desk.insist();
                         continue;
                     }
-                    let go = self.desk.went(k);
+                    let go = if hover { self.desk.hover(k) } else { self.desk.went(k) };
                     self.changed = true;
                     self.after(Go { still: go.slide.is_none(), ..go });
                     return holder.is_some();
@@ -1227,6 +1251,7 @@ impl Wm {
     pub fn waits(&self, held: bool) -> bool {
         // What is open closes when the user clicks elsewhere, but not when a program comes forward on its own.
         held || self.set.follow_mouse
+            && !self.films()
             && !self.deaf()
             && (self.still.is_some() || self.guides() || self.desk.focus().is_none() && self.desk.monitors().len() > 1)
     }
@@ -1256,7 +1281,7 @@ impl Wm {
 
     /// Whether what lies below the pointer means nothing, because nobody has taken it there.
     pub fn still(&self) -> bool {
-        self.drag.is_some() || !self.deaf() && (self.still.is_some() || self.guides())
+        self.drag.is_some() || self.films() || !self.deaf() && (self.still.is_some() || self.guides())
     }
 
     /// A hand has moved the mouse.
@@ -1265,6 +1290,11 @@ impl Wm {
             // Windows says only afterwards whom that has put in front, and a busy program takes its time.
             let on = wnd::at(wnd::pointer());
             (self.clicked, self.unsure) = ((wnd::pid(on) != std::process::id()).then(|| (Instant::now(), on)), true);
+            // No foreground change follows a click on an already focused hover target.
+            if !held && self.desk.focus() == Some(on) && self.desk.get(on).is_some_and(|w| w.hovered()) {
+                self.desk.went(on);
+                self.arrange(Motion::None);
+            }
         }
         if !down && self.still.is_none() && self.glance.elapsed() < Duration::from_millis(8) {
             // A mouse speaks up to a thousand times a second. The last word is heard in any case.
@@ -1275,16 +1305,12 @@ impl Wm {
         // The mouse speaks before the pointer has moved. If it does so only once, it is worth another look.
         self.unsure |= self.still == Some(wnd::pointer());
         self.look(held);
-        if self.films() {
-            // A game may hold the pointer in its place, and is not to be disturbed a thousand times a second.
-            self.still = None;
-        }
     }
 
     /// Once the pointer has moved, the window it is on is in use, unless something of the shell's is open.
     pub fn look(&mut self, held: bool) {
-        if self.drag.is_some() {
-            // What the hand carries is in use, whatever it passes over.
+        if self.drag.is_some() || self.films() {
+            // A drag or a full-screen game owns the pointer.
             return;
         }
         if !held && !self.menus.is_empty() && self.menu_open() {
@@ -1321,12 +1347,13 @@ impl Wm {
                 .get(k)
                 .is_some_and(|w| self.desk.monitors().iter().any(|m| m.special().is_some() && m.place() == w.place()));
             if self.wins.get(&k).is_some_and(|w| !w.hidden && !w.small) && self.desk.focus() != Some(k) && !below {
-                self.pointer = wnd::pointer();
-                let go = self.desk.went(k);
+                self.pointer = now;
+                let go = self.desk.hover(k);
                 self.after(Go { still: go.slide.is_none(), ..go });
                 (self.still, self.led) = (None, Some(now));
-            } else if let Some(m) = self.desk.under(now.0, now.1).filter(|m| below && *m != self.desk.at()) {
-                // The scratchpad or the console is open there, and what is in use on that monitor is in it.
+            } else if let Some(m) = self.desk.under(now.0, now.1).filter(|m| (below || k == 0) && *m != self.desk.at())
+            {
+                // A gap or an open scratchpad still belongs to the monitor the hand entered.
                 self.pointer = now;
                 self.attend_to(m);
             }
@@ -2004,7 +2031,7 @@ impl Wm {
     /// Super is down, and a shortcut follows in a moment. Windows' compositor sleeps while nothing moves and is
     /// late with its first pictures, so it is woken now: the stage opens with everything where it is.
     pub fn ready(&mut self) {
-        let at = self.desk.at();
+        let at = self.command_monitor();
         if self.playing() || self.drag.is_some() || !self.set.motion || self.covered(at) || !self.behind().is_empty() {
             return;
         }
@@ -2349,6 +2376,14 @@ impl Wm {
         }
     }
 
+    /// Only the final choice changes focus. The pointer stays on its original monitor.
+    pub fn switch_to(&mut self, k: Key) {
+        self.pressed();
+        self.pointer = wnd::pointer();
+        let go = self.desk.switch_to(k);
+        self.after(go);
+    }
+
     /// Shows a workspace; the window used last on it gets the keyboard.
     pub fn visit(&mut self, place: i32) {
         let go = self.desk.visit(place);
@@ -2373,11 +2408,18 @@ impl Wm {
         }
     }
 
+    /// Choose a monitor for a new command, independently of which window still has the keyboard.
+    pub fn command_monitor(&self) -> usize {
+        let pointer = (self.set.follow_mouse && self.drag.is_none()).then(wnd::pointer);
+        self.desk.command_monitor(pointer)
+    }
+
     /// Something was started. Its window gets the keyboard, whatever comes to the front meanwhile.
     /// `programs` are the names it may have, as far as known.
     pub fn intend(&mut self, programs: Vec<String>) {
         crate::bench::trace(|| format!("something was opened: {programs:?}"));
-        self.expecting = Some((Instant::now(), self.desk.here().id(), programs));
+        let monitor = self.desk.monitors()[self.command_monitor()].id();
+        self.expecting = Some((Instant::now(), monitor, programs));
     }
 
     /// Whether this program is the one the user waits for. Nothing when that cannot be told.
@@ -2400,7 +2442,7 @@ impl Wm {
     /// The monitor in use is the one the pointer was taken to, also when there is no window that could get the keyboard.
     pub fn follow_pointer(&mut self) {
         let at = wnd::pointer();
-        if self.set.follow_mouse && at != self.pointer && self.drag.is_none() {
+        if self.set.follow_mouse && at != self.pointer && self.drag.is_none() && !self.films() {
             // A dialog in use may lie on another monitor than its window.
             if self.desk.focus().is_some() && self.hit(at) == self.desk.focus() {
                 self.pointer = at;
@@ -2414,6 +2456,9 @@ impl Wm {
     pub fn run(&mut self, line: &str) -> bool {
         self.expecting = None;
         crate::bench::trace(|| format!("run {line}"));
+        if line.split_whitespace().next() == Some("workspace") {
+            self.attend_to(self.command_monitor());
+        }
         match self.desk.run(line) {
             Some(go) => {
                 self.after(go);

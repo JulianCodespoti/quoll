@@ -465,7 +465,8 @@ impl Script {
             let whole = |k: &str, or: i32| t.get::<Option<i32>>(k).map(|v| v.unwrap_or(or));
             let yes = |k: &str| t.get::<Option<bool>>(k).map(|v| v.unwrap_or(true));
             let color =
-                |k: &str, or: &str| t.get::<Option<String>>(k).map(|c| self.theme.color(c.as_deref().unwrap_or(or)));
+                |k: &str, or: Color| t.get::<Option<String>>(k).map(|c| c.map_or(or, |name| self.theme.color(&name)));
+            let active = color("active", self.theme.color("accent"))?;
             crate::games::set_launchers(t.get::<Option<Vec<String>>>("launchers")?.unwrap_or_default());
             let mut rules = Vec::new();
             for r in t.get::<Option<Vec<Table>>>("rules")?.unwrap_or_default() {
@@ -490,8 +491,8 @@ impl Script {
                 follow_mouse: yes("follow_mouse")?,
                 icons: yes("desktop_icons")?,
                 motion: self.theme.number("motion") != 0.0,
-                ring: (color("active", "accent")?, color("active_to", "violet")?),
-                quiet: color("inactive", "#22252f")?,
+                ring: (active, color("active_to", active)?),
+                quiet: color("inactive", self.theme.color("glass"))?,
                 rules,
                 top: self.theme.number("bar_height") + self.theme.number("bar_margin"),
                 bottom: 0.0,

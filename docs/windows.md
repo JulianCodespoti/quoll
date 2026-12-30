@@ -3,6 +3,10 @@
 Every monitor has its own workspaces 1 to 10. Windows tile in a spiral, as in Hyprland, and focus follows the mouse. The shortcuts are
 in [`shell/keys.lua`](../shell/keys.lua), and **Super+K** shows them all. Super is the Alt key unless you change that.
 
+With `follow_mouse = true`, moving the pointer over a window gives it the keyboard without raising it. Search, new
+app launches and workspace shortcuts use the monitor under the pointer, even between windows. A keyboard switch
+keeps focus until you move the pointer. Full-screen games keep control of their mouse.
+
 | Keys | Do |
 |---|---|
 | Super+Tab, Windows+Tab | Next workspace; next window |
@@ -15,6 +19,30 @@ in [`shell/keys.lua`](../shell/keys.lua), and **Super+K** shows them all. Super 
 | Super+E | Everything at a glance |
 | Super+W | Close |
 
+## Switch by last use
+
+To use Alt+Tab for recent windows instead of workspaces, put these two lines inside the table in your
+`%APPDATA%\Tileshell\keys.lua` (or use the whole example for a new file):
+
+```lua
+return {
+  { "super+tab", "Recent windows", "switch next" },
+  { "super+shift+tab", "Recent windows in reverse", "switch previous" },
+}
+```
+
+Tap Alt+Tab to go back to the last window. Hold Alt to see the list. Tab and Shift+Tab, or the arrow keys, go through it
+without moving windows. Release Alt to choose or press Escape to cancel. The list keeps its order until you let go.
+
+The window comes into view on its own monitor and workspace, even if minimised or behind a group tab. The pointer stays put.
+An ordinary floating window can go behind the tile you choose. Pop it out with Super+O if it should stay above the tiles.
+
+The list stays on the monitor under the pointer when you first press Tab. With `follow_mouse = false` it uses the
+monitor with keyboard focus instead. Opening the list does not change focus.
+Games never get live previews. With `super = "win"`, use `alt` instead of `super` in both lines for physical Alt+Tab.
+To leave it to Windows everywhere, replace the two entries with `{ "super+tab" }` and
+`{ "super+shift+tab" }` (again, `alt` if you swapped the keys).
+
 ## Commands
 
 These work as `wm(command)` in Lua, as the third part of a line in `keys.lua`, and as `tileshell send wm <command>`. They act on the window
@@ -23,6 +51,7 @@ in focus.
 | Command | Does |
 |---|---|
 | `focus left` (`right`, `up`, `down`, `next`, `previous`) | Focus another window, or the next monitor when there is none |
+| `switch next`, `switch previous` | Step through recent windows across monitors and workspaces; on Alt+Tab or Win+Tab, hold the modifier to choose |
 | `swap left`, `move left` | Swap with the neighbour; send to the monitor on that side |
 | `workspace 3` (`next`, `previous`, `former`) | Go there |
 | `workspace left` | Move the whole workspace to the monitor on that side |

@@ -37,6 +37,8 @@ pub struct Item {
     full: Full,
     /// Rises with every use; the highest was used last.
     used: u64,
+    /// Hover changes the keyboard and recent order, not the order of overlapping windows.
+    raised: u64,
     /// Where it goes while it floats.
     spot: Rect,
     /// What it covers by itself, as games and films do. While it is minimised this says that it did; empty for any other.
@@ -52,9 +54,12 @@ pub struct Item {
 }
 
 impl Item {
-    /// When it was used last on the workspace it is on.
+    /// When it was last brought forward on the workspace it is on.
     fn turn(&self) -> u64 {
-        if self.passing { 0 } else { self.used + 1 }
+        if self.passing { 0 } else { self.raised + 1 }
+    }
+    pub fn hovered(&self) -> bool {
+        self.used != self.raised
     }
     pub fn pinned(&self) -> bool {
         self.pinned
@@ -194,6 +199,8 @@ pub struct Desk {
     clock: u64,
     /// Rises when the user asks for a window, also for the one that is in use already.
     wish: u64,
+    /// The last switcher's use stamp, so its stacking rule lasts only while that use is current.
+    switched: Option<u64>,
     look: Look,
     tight: bool,
     /// A tile in the user's hand, in no layout for now, and where the hand has it. Where it floats is another matter.
@@ -220,6 +227,7 @@ impl Desk {
             at: 0,
             clock: 0,
             wish: 0,
+            switched: None,
             look,
             tight: false,
             hand: None,
@@ -263,6 +271,27 @@ impl Desk {
         (self.focus(), self.wish)
     }
 
+    /// Windows for the switcher: the one in use first, then the last use of each window or dialog family.
+    pub fn recent(&self) -> Vec<Key> {
+        let focus = self.focus();
+        let mut families = BTreeMap::new();
+        for (k, w) in self.items().filter(|(_, w)| self.switchable(w.place)) {
+            let root = self.owners(k, true).last().unwrap();
+            // Prefer one that is already up. Of those, use the last active dialog or its window.
+            let choice = (focus == Some(k), !w.small, w.used, k == root, k);
+            let (used, best) = families.entry(root).or_insert((w.used, choice));
+            *used = (*used).max(w.used);
+            *best = (*best).max(choice);
+        }
+        let mut order: Vec<_> = families.into_values().map(|(used, (focused, .., k))| (focused, used, k)).collect();
+        order.sort_unstable();
+        order.into_iter().rev().map(|(.., k)| k).collect()
+    }
+
+    fn switchable(&self, place: i32) -> bool {
+        if place < SPECIAL { self.home(place).is_some() } else { self.shows(place).is_some() }
+    }
+
     /// The window of a workspace used last. One that is popped out comes along everywhere, and is not what a workspace was used
     /// for until it is used there.
     fn last(&self, place: i32, wants: impl Fn(Key) -> bool) -> Option<Key> {
@@ -288,6 +317,11 @@ impl Desk {
 
     pub fn under(&self, x: i32, y: i32) -> Option<usize> {
         self.monitors.iter().position(|m| m.area.has(x, y))
+    }
+
+    /// A screen-local shortcut need not give the window underneath it the keyboard.
+    pub fn command_monitor(&self, pointer: Option<(i32, i32)>) -> usize {
+        pointer.and_then(|(x, y)| self.under(x, y)).unwrap_or(self.at)
     }
 
     /// The same, or the nearest one where there is none, as below the edge of the screen.
@@ -402,7 +436,7 @@ impl Desk {
 
     /// How high a window lies above others on its monitor. What fills the screen lies over what floats, unless that was used
     /// since: the window in use is always seen.
-    fn level(&self, k: Key) -> u8 {
+    fn level(&self, k: Key, focus: Option<Key>) -> i8 {
         let w = &self.items[&k];
         let own = match w.full {
             Full::Screen | Full::Own => {
@@ -427,7 +461,7 @@ impl Desk {
         // Popped out is above everything, but not above a dialog that waits for an answer, or whatever else that floats is in use.
         if w.pinned {
             20
-        } else if w.float && !w.small && matches!(w.full, Full::No | Full::Work) && self.focus() == Some(k) {
+        } else if w.float && !w.small && matches!(w.full, Full::No | Full::Work) && focus == Some(k) {
             21
         } else if w.place >= SPECIAL {
             10 + own
@@ -446,17 +480,47 @@ impl Desk {
         };
         let seen: Vec<(Key, Vec<Key>)> =
             self.items.keys().filter(|k| self.seen(**k)).map(|k| (*k, family(*k))).collect();
-        let mut used: BTreeMap<Key, u64> = BTreeMap::new();
+        let mut families: BTreeMap<Key, (u64, bool)> = BTreeMap::new();
         for (k, f) in &seen {
-            let u = used.entry(*f.last().unwrap()).or_default();
-            *u = (*u).max(self.items[k].turn());
+            let (used, dialogs) = families.entry(*f.last().unwrap()).or_default();
+            *used = (*used).max(self.items[k].turn());
+            *dialogs |= f.len() > 1;
         }
+        let focus = match self.focus() {
+            Some(k) if self.items[&k].hovered() => {
+                seen.iter().map(|(k, _)| *k).max_by_key(|k| (self.items[k].turn(), *k))
+            }
+            other => other,
+        };
+        let switched = focus.filter(|k| self.switched == Some(self.items[k].raised) && self.tiled(*k));
+        let target = std::cell::OnceCell::new();
+        let level = |k| {
+            let usual = self.level(k, focus);
+            let w = &self.items[&k];
+            let Some(tile) = switched.filter(|key| self.items[key].place == w.place) else { return usual };
+            let base = if w.place >= SPECIAL { 10 } else { 0 };
+            if w.full == Full::Own && usual == base {
+                // A game that has already given way to a tile also stays below the floats.
+                return base - 2;
+            }
+            if w.float
+                && w.full == Full::No
+                && !w.pinned
+                && !w.locked
+                && w.owner.is_none()
+                && !families[&k].1
+                && !target.get_or_init(|| self.rect(tile)).cut(w.spot).empty()
+            {
+                return base - 1;
+            }
+            usual
+        };
         let mut all: Vec<_> = seen
             .iter()
             .map(|(k, f)| {
                 (
-                    f.iter().map(|o| self.level(*o)).max().unwrap(),
-                    used[f.last().unwrap()],
+                    f.iter().map(|o| level(*o)).max().unwrap(),
+                    families[f.last().unwrap()].0,
                     f.len(),
                     self.items[k].turn(),
                     *k,
@@ -696,26 +760,35 @@ impl Desk {
 
     /// Makes a window the one used last where it is. The window of a dialog comes right before it: it follows once that closes.
     fn uses(&mut self, k: Key) {
+        self.mark(k, true);
+    }
+
+    fn mark(&mut self, k: Key, raise: bool) {
         if !self.items.contains_key(&k) {
             return;
         }
-        let line: Vec<Key> = self.owners(k).collect();
+        let line: Vec<Key> = self.owners(k, false).collect();
         for k in line.into_iter().rev() {
             self.clock += 1;
             let w = self.items.get_mut(&k).unwrap();
             (w.used, w.passing) = (self.clock, false);
+            if raise {
+                w.raised = w.used;
+            }
         }
     }
 
     /// A window, the one it belongs to, and so on.
-    fn owners(&self, k: Key) -> impl Iterator<Item = Key> + '_ {
-        std::iter::successors(Some(k), |k| self.items[k].owner.filter(|o| self.items.get(o).is_some_and(|w| !w.small)))
-            .take(8)
+    fn owners(&self, k: Key, include_small: bool) -> impl Iterator<Item = Key> + '_ {
+        std::iter::successors(Some(k), move |k| {
+            self.items[k].owner.filter(|o| self.items.get(o).is_some_and(|w| include_small || !w.small))
+        })
+        .take(8)
     }
 
     /// The window a dialog belongs to, or itself.
     fn family(&self, k: Key) -> Key {
-        self.owners(k).last().unwrap()
+        self.owners(k, false).last().unwrap()
     }
 
     /// A dialog is always where its window is: Windows hides them together.
@@ -761,6 +834,7 @@ impl Desk {
                 small: new.small,
                 full,
                 used,
+                raised: used,
                 spot: new.spot,
                 cover: if new.own { new.spot } else { Rect::default() },
                 least: (0, 0),
@@ -787,12 +861,20 @@ impl Desk {
 
     /// The user, or a program on its own, went to this window. Its workspace comes into view if need be.
     pub fn went(&mut self, k: Key) -> Go {
+        self.activate(k, true)
+    }
+
+    pub fn hover(&mut self, k: Key) -> Go {
+        self.activate(k, false)
+    }
+
+    fn activate(&mut self, k: Key, raise: bool) -> Go {
         let Some(w) = self.items.get(&k) else { return Go::default() };
         if w.small {
             self.rise(k);
         }
         let place = self.items[&k].place;
-        self.uses(k);
+        self.mark(k, raise);
         let slide = self.bring(place);
         self.settle();
         Go { slide, ..Default::default() }
@@ -802,6 +884,22 @@ impl Desk {
     pub fn take(&mut self, k: Key) -> Go {
         self.wish += 1;
         Go { warp: true, ..self.went(k) }
+    }
+
+    /// Commits the switcher without moving the pointer or bringing a minimised window to a different workspace.
+    pub fn switch_to(&mut self, k: Key) -> Go {
+        let Some(w) = self.items.get(&k).filter(|w| self.switchable(w.place)) else { return Go::default() };
+        if w.small {
+            let w = self.items.get_mut(&k).unwrap();
+            w.small = false;
+            if !w.cover.empty() {
+                w.full = Full::Own;
+            }
+        }
+        self.wish += 1;
+        let go = self.went(k);
+        self.switched = Some(self.items[&k].used);
+        go
     }
 
     /// The workspace is in front of the user from now on.
@@ -949,6 +1047,7 @@ impl Desk {
             self.clock += 1;
             let w = self.items.get_mut(&k).unwrap();
             (w.place, w.full, w.old, w.pinned, w.passing, w.used) = (place, Full::No, None, false, false, self.clock);
+            w.raised = w.used;
             if let Some(m) = self.home(place) {
                 let spot = self.onto(self.items[&k].spot, m);
                 self.items.get_mut(&k).unwrap().spot = spot;
@@ -2029,6 +2128,197 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn commands_can_use_the_pointer_without_switching_keyboard_focus() {
+        let mut d = desk();
+        d.add(1, new(1, false, true));
+        d.add(2, new(101, false, true));
+        let before = d.wanted();
+        let order = d.recent();
+        let left = d.command_monitor(Some((-1, 400)));
+        assert_eq!(d.monitors()[left].place(), 1);
+        assert_eq!(d.command_monitor(Some((0, 400))), 1);
+        assert_eq!(d.command_monitor(None), 1);
+        assert_eq!(d.command_monitor(Some((42, -1))), 1);
+        assert_eq!((d.wanted(), d.recent()), (before, order));
+
+        d.attend(left);
+        d.run("workspace 3");
+        assert_eq!((d.here().place(), d.monitors()[1].place()), (3, 101));
+        d.switch_to(2);
+        assert_eq!((d.focus(), d.at()), (Some(2), 1));
+        assert_eq!(d.command_monitor(Some((-10, 20))), left);
+        assert_eq!(d.focus(), Some(2));
+    }
+
+    #[test]
+    fn hovering_changes_recent_order_but_not_stacking() {
+        let mut d = desk();
+        d.add(1, new(101, false, true));
+        d.add(2, new(101, true, true));
+        d.add(3, New { spot: Rect::new(600, 350, 800, 500), ..new(101, true, true) });
+        let before = d.stack();
+        d.hover(2);
+        assert_eq!(d.recent(), [2, 3, 1]);
+        assert_eq!(d.stack(), before);
+        d.hover(1);
+        assert_eq!(d.focus(), Some(1));
+        assert_eq!(d.stack(), before);
+        d.hover(2);
+        d.went(2);
+        assert_eq!(d.stack().last(), Some(&(2, true)));
+        d.switch_to(1);
+        let selected = d.stack();
+        d.add(4, new(1, false, false));
+        d.hover(4);
+        assert_eq!(d.focus(), Some(4));
+        assert_eq!(d.stack().into_iter().filter(|(k, _)| *k != 4).collect::<Vec<_>>(), selected);
+    }
+
+    #[test]
+    fn the_switcher_crosses_monitors_and_workspaces_in_use_order() {
+        let mut d = desk();
+        d.add(1, new(101, false, true));
+        d.add(2, new(1, false, true));
+        d.add(3, new(103, false, true));
+        d.add(4, new(SPECIAL, true, true));
+        d.add(5, new(1, false, false));
+
+        assert_eq!(d.recent(), [4, 3, 2, 1, 5]);
+        d.run("special scratch");
+        d.sink(2);
+        assert_eq!(d.recent(), [3, 2, 1, 5]);
+        assert_eq!(d.switch_to(4), Go::default());
+        assert_eq!(d.switch_to(99), Go::default());
+
+        let wish = d.wanted().1;
+        let go = d.switch_to(1);
+        assert_eq!((go.warp, go.slide), (false, Some((1, (-0.12, 0.0)))));
+        assert_eq!(d.wanted(), (Some(1), wish + 1));
+        assert_eq!(d.recent(), [1, 3, 2, 5]);
+
+        let go = d.switch_to(2);
+        assert_eq!((go.warp, go.slide), (false, None));
+        assert_eq!((d.at(), d.here().place(), d.focus()), (0, 1, Some(2)));
+        assert!(!d.get(2).unwrap().small());
+        assert_eq!(d.recent(), [2, 1, 3, 5]);
+    }
+
+    #[test]
+    fn the_switcher_restores_a_minimised_tab_to_its_old_layout() {
+        let mut d = desk();
+        (1..=3).for_each(|k| d.add(k, new(102, false, true)));
+        d.spaces.get_mut(&102).unwrap().tree.join(2, 1);
+        d.went(2);
+        d.run("resize 150 0");
+        let (tab, other) = (d.rect(2), d.rect(3));
+
+        assert_eq!(d.recent(), [2, 3, 1]);
+        assert!(!d.seen(1));
+        d.switch_to(1);
+        assert_eq!(d.behind(2), Some(1));
+        assert_eq!((d.rect(1), d.rect(3)), (tab, other));
+
+        d.sink(2);
+        d.visit(1);
+        d.switch_to(2);
+        assert_eq!((d.at(), d.here().place(), d.focus()), (1, 102, Some(2)));
+        assert_eq!(d.behind(1), Some(2));
+        assert_eq!((d.rect(2), d.rect(3)), (tab, other));
+    }
+
+    #[test]
+    fn the_switcher_uses_one_entry_for_a_window_and_its_dialogs() {
+        let mut d = desk();
+        d.add(1, new(101, false, true));
+        d.add(2, New { owner: Some(1), ..new(101, true, false) });
+        d.add(3, new(101, false, true));
+        assert_eq!(d.recent(), [3, 1]);
+
+        d.went(2);
+        d.went(3);
+        assert_eq!(d.recent(), [3, 2]);
+        d.switch_to(2);
+        assert_eq!(d.focus(), Some(2));
+        d.sink(2);
+        assert_eq!(d.recent(), [1, 3]);
+        d.sink(1);
+        assert_eq!(d.recent(), [3, 1]);
+    }
+
+    #[test]
+    fn switching_to_a_tile_lowers_only_overlapping_ordinary_floats() {
+        let mut d = desk();
+        d.add(1, new(101, false, true));
+        d.add(2, new(101, false, true));
+        let overlap = d.rect(1).grow(-60);
+        d.add(3, New { spot: overlap, ..new(101, true, true) });
+        // The float over the other tile should not disappear.
+        d.add(4, New { spot: d.rect(2).grow(-60), ..new(101, true, false) });
+        d.switch_to(1);
+        assert!(d.stack().contains(&(4, true)));
+        d.add(5, New { spot: overlap, ..new(101, true, false) });
+        d.set_pinned(5, true, Some(overlap));
+        d.add(6, New { owner: Some(5), spot: overlap, ..new(101, true, false) });
+        let cover = Rect::new(0, 0, 2560, 1440);
+        d.add(7, New { own: true, spot: cover, ..new(101, false, false) });
+
+        d.switch_to(7);
+        assert!(d.covered(1));
+        d.switch_to(3);
+        assert_eq!(d.stack().last(), Some(&(3, true)));
+        d.switch_to(1);
+        let stack = d.stack();
+        let height = |k| stack.iter().position(|(key, _)| *key == k).unwrap();
+        assert!(height(7) < height(3) && height(3) < height(1));
+        assert!(!stack[height(3)].1);
+        // A game can take away topmost status. The float must still be visible over its own tile.
+        assert!(height(2) < height(4) && height(1) < height(4));
+        assert!(height(1) < height(5) && height(5) < height(6));
+        assert_eq!((d.get(7).unwrap().full(), d.rect(7), d.covered(1)), (Full::Own, cover, false));
+
+        d.take(1);
+        let stack = d.stack();
+        assert_eq!(stack.iter().find(|(k, _)| *k == 3), Some(&(3, true)));
+    }
+
+    #[test]
+    fn switching_out_of_a_game_does_not_need_to_move_or_minimise_it() {
+        let mut d = desk();
+        d.add(1, new(1, false, true));
+        let cover = Rect::new(0, 0, 2560, 1440);
+        d.add(2, New { own: true, spot: cover, ..new(101, true, true) });
+        assert_eq!((d.at(), d.focus()), (1, Some(2)));
+        let previous = d.recent()[1];
+        assert!(!d.switch_to(previous).warp);
+        assert_eq!((d.focus(), d.at(), d.rect(2)), (Some(1), 0, cover));
+        assert!(d.covered(1));
+        d.switch_to(2);
+        assert_eq!((d.focus(), d.at(), d.rect(2)), (Some(2), 1, cover));
+
+        // Switching to a tile on the same screen puts the game behind it.
+        d.screens(vec![screen("right", 0, true)]);
+        d.add(3, new(101, false, false));
+        d.switch_to(2);
+        d.switch_to(3);
+        assert_eq!((d.focus(), d.rect(2)), (Some(3), cover));
+        assert!(!d.covered(0));
+    }
+
+    #[test]
+    fn the_switcher_restores_a_minimised_game_without_tiling_it() {
+        let mut d = desk();
+        let cover = Rect::new(5, 0, 2555, 1440);
+        d.add(1, New { own: true, spot: cover, ..new(102, false, true) });
+        d.sink(1);
+        d.visit(1);
+
+        let go = d.switch_to(1);
+        assert!(!go.warp);
+        assert_eq!((d.at(), d.here().place(), d.focus()), (1, 102, Some(1)));
+        assert_eq!((d.get(1).unwrap().full(), d.rect(1), d.tiled(1)), (Full::Own, cover, false));
     }
 
     #[test]

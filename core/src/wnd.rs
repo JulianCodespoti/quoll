@@ -64,6 +64,10 @@ pub fn minimised(k: Key) -> bool {
     unsafe { IsIconic(hwnd(k)) }.as_bool()
 }
 
+pub fn hung(k: Key) -> bool {
+    unsafe { IsHungAppWindow(hwnd(k)) }.as_bool()
+}
+
 pub fn maximised(k: Key) -> bool {
     unsafe { IsZoomed(hwnd(k)) }.as_bool()
 }

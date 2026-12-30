@@ -42,6 +42,11 @@ pub struct Games {
 }
 
 impl Games {
+    /// A thumbnail must not wake a game, nor wait for the registry.
+    pub fn known(&self, exe: &str) -> Option<bool> {
+        self.known.get(exe).copied()
+    }
+
     pub fn has(&mut self, exe: &str) -> bool {
         // A game may enter the list only once it runs, so what was not on it is looked up again later.
         let old = self.read.is_none_or(|r| r.elapsed() > Duration::from_secs(60));

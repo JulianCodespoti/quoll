@@ -39,6 +39,14 @@ impl Color {
         Color { r: m(self.r, to.r), g: m(self.g, to.g), b: m(self.b, to.b), a: m(self.a, to.a) }
     }
 
+    /// The focus gradient runs from the top left of the frame to its bottom right.
+    pub fn diagonal(self, to: Color, r: Rect, x: i32, y: i32) -> Color {
+        if self == to {
+            return self;
+        }
+        self.mix(to, ((x - r.x) as f32 / r.w as f32 + (y - r.y) as f32 / r.h as f32) / 2.0)
+    }
+
     #[inline(always)]
     pub fn premul(self, cover: u32) -> u32 {
         let a = div255(self.a as u32 * cover);
@@ -267,6 +275,12 @@ impl<'a> Canvas<'a> {
                 full = top.mix(bottom, (y - r.y) as f32 / n).premul(255);
             }
             *px = over(*px, scale(full, cover));
+        });
+    }
+
+    pub fn focus(&mut self, r: Rect, radius: f32, line: i32, (from, to): (Color, Color)) {
+        self.shape(r, radius, line, |px, x, y, cover| {
+            *px = over(*px, from.diagonal(to, r, x, y).premul(cover));
         });
     }
 
