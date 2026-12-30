@@ -6,12 +6,11 @@
 
 use crate::folder::{Bell, Watch};
 use crate::hub::{Note, Value, post};
+use crate::rights::Start;
 use crate::{hands, json, sources, wnd};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -162,20 +161,17 @@ pub fn ask(words: String, base: String, program: String) {
             return wnd::focus(k);
         }
         let started = match tern_exe {
-            Some(exe) => Command::new(exe)
-                .args(["-e", &program, &words])
-                .current_dir(&folder)
-                .envs(crate::helper::environment())
-                .spawn(),
+            Some(exe) => {
+                Start::new(exe).args(["-e", &program, &words]).folder(&folder).vars(crate::helper::environment()).go()
+            }
             // What was typed goes along as a variable, so that nothing in it is taken for a command.
-            None => Command::new("powershell.exe")
+            None => Start::new("powershell.exe")
                 .args(["-NoLogo", "-NoExit", "-Command", "& $env:TILESHELL_AGENT $env:TILESHELL_ASKED"])
-                .current_dir(&folder)
-                .envs(crate::helper::environment())
-                .env("TILESHELL_AGENT", &program)
-                .env("TILESHELL_ASKED", &words)
-                .creation_flags(CREATE_NEW_CONSOLE.0)
-                .spawn(),
+                .folder(&folder)
+                .vars(crate::helper::environment())
+                .vars([("TILESHELL_AGENT".into(), program), ("TILESHELL_ASKED".into(), words)])
+                .flags(CREATE_NEW_CONSOLE)
+                .go(),
         };
         if let Err(e) = started {
             crate::notices::say("The agent did not start", &e.to_string());
@@ -199,8 +195,7 @@ fn tern(args: &[&str]) -> Option<String> {
     if pretend().is_some() || !exe.exists() {
         return None;
     }
-    let mut c = Command::new(exe);
-    c.args(args).creation_flags(CREATE_NO_WINDOW.0);
+    let c = Start::new(exe).args(args).flags(CREATE_NO_WINDOW);
     sources::output(c, Duration::from_secs(5)).ok().filter(|o| o.1 == 0).map(|o| o.0)
 }
 

@@ -856,12 +856,12 @@ impl App {
         }
     }
 
-    /// Opens an app that runs as administrator by its icon in the tray. A second copy of it would ask the first to show its window
+    /// Opens an app that has more rights than what we open by its icon in the tray. A second copy of it would ask the first to show its window
     /// and go, and Windows does not let that through. False for any other, which is to be opened as usual.
     fn reach(&mut self, n: usize) -> bool {
         let all = self.running(n);
         let Some((icon, windows)) =
-            all.iter().filter(|p| wnd::above(p.0)).find_map(|p| Some((tray::icon_of(p.0)?, &p.1)))
+            all.iter().filter(|p| wnd::deaf(p.0)).find_map(|p| Some((tray::icon_of(p.0)?, &p.1)))
         else {
             return false;
         };
@@ -2438,7 +2438,8 @@ impl App {
                     text += &crate::bench::memory();
                     text += &crate::bench::stalls();
                     text += &crate::bench::traced();
-                    let _ = std::fs::write(file, text);
+                    // Whoever asks says where to.
+                    let _ = crate::rights::as_user(|| std::fs::write(file, text));
                 } else {
                     self.toggle_panel(c);
                 }

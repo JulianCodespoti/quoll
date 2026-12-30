@@ -108,6 +108,11 @@ impl App {
             let again = if how == "Restart" { raised[0].1.clone() } else { String::new() };
             return helper::end(again, raised.iter().map(|p| p.0).collect());
         }
+        // One that ran as administrator does so again, for which Windows asks.
+        let target = match all.iter().find(|p| wnd::deaf(p.0)).and_then(|p| wnd::path(p.0)) {
+            Some(path) => format!("admin:{path}"),
+            None => target,
+        };
         let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
             if how != FORCE || all.is_empty() {
                 windows.iter().for_each(|k| wnd::close(*k));

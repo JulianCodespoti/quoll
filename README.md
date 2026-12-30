@@ -148,7 +148,7 @@ It sends nothing about you anywhere. The only thing it fetches by itself are exc
 
 ## What it cannot do
 
-- Windows of programs that run as administrator cannot be moved, and shortcuts do not work while one has the focus. Windows does not allow it.
+- Windows of programs that run as administrator cannot be moved, and shortcuts do not work while one has the focus, unless you let the shell [run as administrator](docs/windows.md#as-administrator) too.
 - The lock screen, Ctrl+Alt+Del and the question for administrator rights stay Windows' own.
 - Its author uses it every day; for everybody else it is new. Expect rough edges, and [tell us](https://github.com/JulianCodespoti/tileshell/issues).
 

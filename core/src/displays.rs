@@ -846,7 +846,7 @@ struct Known {
 
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 /// The helper that waits for an answer.
-static SESSION: Mutex<Option<std::process::ChildStdin>> = Mutex::new(None);
+static SESSION: Mutex<Option<std::fs::File>> = Mutex::new(None);
 const FILE: &str = "displays.tsv";
 
 fn known<T>(f: impl FnOnce(&mut Known) -> T) -> T {
@@ -1118,13 +1118,10 @@ fn run(line: &str, trial: bool) {
         }
     }
     let seconds = if trial { TRIAL } else { 0 };
-    let child = crate::helper::me(&["displays", &seconds.to_string(), line])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn();
+    let child = crate::helper::me(&["displays", &seconds.to_string(), line]).spawn(true, true, false);
     let Ok(mut child) = child else { return };
-    *open = child.stdin.take().filter(|_| trial);
-    let Some(out) = child.stdout.take() else { return };
+    *open = child.input.take().filter(|_| trial);
+    let Some(out) = child.output.take() else { return };
     let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || {
         for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
             known(|k| match l.split_once(' ').unwrap_or((&l, "")) {

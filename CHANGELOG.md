@@ -5,6 +5,8 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+- `tileshell admin on` runs the shell as administrator, so that windows of administrators tile, move with Super+drag and take shortcuts like
+  all others. Windows asks once. What the shell opens keeps ordinary rights.
 - The programs in the background can be restarted, quit and force quit: right-click one in the tray's list. For one that runs as
   administrator Windows asks first.
 - An app that runs as administrator with only an icon in the tray, such as Handy, opens its window from search, the dock and shortcuts.

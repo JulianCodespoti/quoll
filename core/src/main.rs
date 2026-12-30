@@ -20,6 +20,7 @@
 //! --scale <n>
 
 mod act;
+mod admin;
 mod agents;
 mod app;
 mod apps;
@@ -50,6 +51,7 @@ mod media;
 mod motion;
 mod notices;
 mod pages;
+mod rights;
 mod ring;
 mod script;
 mod search;
@@ -85,6 +87,7 @@ tileshell state                     list monitors and windows as the running she
 tileshell feel                      how evenly sliders, pages and panels are drawn (off screen)
 tileshell config                    the settings in force: files, bars, shortcuts and commands
 tileshell autostart on|off          start with Windows, or no longer
+tileshell admin on|off              run as administrator, so that no window is out of reach, or no longer; after an update, on again
 tileshell restore                   give windows, taskbar and desktop back to Windows
 
 Steps for `widget`, in any number and order:
@@ -121,8 +124,11 @@ fn log_errors() {
         }
         let log = helper::cache().join("log.txt");
         // The one before may say why a shell ended.
-        let _ = std::fs::rename(&log, helper::cache().join("log-before.txt"));
-        if let Ok(f) = std::fs::File::create(log) {
+        let begin = || {
+            let _ = std::fs::rename(&log, helper::cache().join("log-before.txt"));
+            std::fs::File::create(&log)
+        };
+        if let Ok(f) = rights::as_user(begin).flatten() {
             let _ = SetStdHandle(STD_ERROR_HANDLE, HANDLE(f.into_raw_handle()));
         }
     }
@@ -236,6 +242,14 @@ fn main() {
     let start = |mode| App::new(mode, &config, scale, wall.clone()).unwrap_or_else(|e| fail(e));
     match args.first().map(String::as_str) {
         Some("live") => {
+            // Set to run as administrator, it is Windows that starts it.
+            if wnd::on_stage()
+                && rights::could_rise()
+                && running(None).is_none()
+                && admin::start(|| running(None).is_some())
+            {
+                return;
+            }
             if running(None).is_some() && wnd::on_stage() {
                 fail("the shell is already running".into());
             }
@@ -473,13 +487,71 @@ fn main() {
             let s = script::Script::new(&config).unwrap_or_else(|e| fail(e));
             print!("{}", s.report().unwrap_or_else(|e| fail(e)));
         }
-        Some("autostart") => match args.get(1).map(String::as_str) {
-            Some(what @ ("on" | "off")) => match wnd::autostart(what == "on") {
-                Ok(()) => {
-                    println!("Tileshell {} with Windows", if what == "on" { "starts" } else { "no longer starts" })
+        Some("admin") => match (args.get(1).map(String::as_str), args.get(2)) {
+            // The copy that Windows has given permission to.
+            (Some(what), Some(who)) => std::process::exit(admin::perform(what, who)),
+            (Some(what @ ("on" | "off")), None) => {
+                let on = what == "on";
+                if !rights::could_rise() {
+                    fail("start this from an ordinary terminal, by an account that Windows asks for permission".into());
                 }
-                Err(e) => fail(e.to_string()),
-            },
+                let was = running(None);
+                // Asked now, for afterwards the note of it may be gone.
+                let from = admin::origin();
+                // What lies in the other folder can only be taken away when nothing there runs.
+                let end = || {
+                    running(None).into_iter().for_each(|h| send(h, "quit"));
+                    (0..100).any(|_| {
+                        std::thread::sleep(Duration::from_millis(100));
+                        running(None).is_none()
+                    })
+                };
+                if !on && !admin::on() {
+                    return println!("Tileshell does not run as administrator");
+                }
+                if !on && was.is_some() && !end() {
+                    fail("the shell does not end".into());
+                }
+                let done = admin::request(what);
+                if on && done.is_ok() {
+                    let _ = wnd::autostart(&from, false);
+                    if was.is_some() && !end() {
+                        fail("the shell does not end".into());
+                    }
+                    if !admin::start(|| running(None).is_some()) {
+                        // Better one with fewer rights than none.
+                        helper::again(&from);
+                        fail("Windows did not start the shell as administrator".into());
+                    }
+                } else if !on {
+                    // It goes on as it was before.
+                    if done.is_ok() {
+                        let _ = wnd::autostart(&from, true);
+                    }
+                    if was.is_some() {
+                        helper::again(&from);
+                    }
+                }
+                match done {
+                    Ok(()) if on => println!("Tileshell runs as administrator, and starts with Windows"),
+                    Ok(()) => println!("Tileshell no longer runs as administrator"),
+                    Err(e) => fail(e),
+                }
+            }
+            _ => println!("{}", if admin::on() { "on" } else { "off" }),
+        },
+        Some("autostart") if admin::on() => {
+            println!("As administrator, Tileshell always starts with Windows; \"tileshell admin off\" ends that")
+        }
+        Some("autostart") => match args.get(1).map(String::as_str) {
+            Some(what @ ("on" | "off")) => {
+                match wnd::autostart(&std::env::current_exe().unwrap_or_default(), what == "on") {
+                    Ok(()) => {
+                        println!("Tileshell {} with Windows", if what == "on" { "starts" } else { "no longer starts" })
+                    }
+                    Err(e) => fail(e.to_string()),
+                }
+            }
             _ => fail("autostart on, or autostart off".into()),
         },
         Some("state") => {

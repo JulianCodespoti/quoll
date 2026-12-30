@@ -248,7 +248,8 @@ impl Dock {
 
     fn save(&mut self) {
         self.pins = self.items.iter().filter(|i| i.pinned && !i.leaving).map(|i| i.key.clone()).collect();
-        let _ = std::fs::write(pins_file(), self.pins.iter().map(|p| format!("{p}\n")).collect::<String>());
+        let text: String = self.pins.iter().map(|p| format!("{p}\n")).collect();
+        let _ = crate::rights::as_user(|| std::fs::write(pins_file(), text));
         self.repaint();
     }
 

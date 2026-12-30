@@ -17,7 +17,12 @@ It is a shell, so it sees a great deal. This is what it does with it:
   Without omp, or without the widget in `layout.lua`, it reads nothing.
 - **The network.** Exchange rates from `open.er-api.com`, at most once a day, after search was used. The weather widget, which is off, asks `api.open-meteo.com`. What your own widgets
   and commands ask for. There is no telemetry and no check for updates.
-- **Rights.** It runs as you, never as administrator, installs no service and loads nothing into other programs.
+- **Rights.** It runs as you, installs no service and loads nothing into other programs. It is not administrator unless you say `tileshell admin on`.
+
+**As administrator** it can move windows of administrators and hear the keyboard over them. So that nobody else gains by it, the program then runs from
+`C:\Program Files`, where only administrators can change it; whatever it opens, widgets' commands and scripts included, has ordinary rights; and it writes files with
+ordinary rights where others could lead it astray. What remains: a program that can change your settings could have the shell press keys in, or close, a window of an administrator. If you do
+not need it, leave it off.
 
 **Settings are programs.** A `.lua` file in `%APPDATA%\Tileshell` can start anything that you can. Read a widget from somebody else before you use it, and have your agent read
 it with you.

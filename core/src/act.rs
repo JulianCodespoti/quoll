@@ -1,10 +1,10 @@
 //! Things a widget or a search result can do.
 
 use crate::gfx::Rect;
+use crate::rights::Start;
 use crate::{agents, audio, displays, hands, helper, hub, keys, media, shots, tray, wifi};
 use mlua::{FromLua, Lua, Table};
 use std::cell::RefCell;
-use std::os::windows::process::CommandExt;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
@@ -260,19 +260,24 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
         "display",
         lua.create_function(|lua, (what, a, b): (String, mlua::Value, mlua::Value)| display(lua, &what, a, b))?,
     )?;
-    // The shell itself: `quit`, `restart`, or `settings` to open the folder with the user's own files.
+    // The shell itself: `quit`, `restart`, `settings` to open the folder with the user's own files, and `admin on` or `off`.
     t.set(
         "shell",
         lua.create_function(|_, what: String| {
             match what.as_str() {
                 "quit" | "restart" => ask(Ask::End(what == "restart")),
+                "admin on" | "admin off" => helper::admin(what == "admin on"),
                 "settings" => {
                     if let Some(h) = crate::script::home() {
                         let _ = std::fs::create_dir_all(&h);
                         helper::open(&h.to_string_lossy());
                     }
                 }
-                _ => return Err(mlua::Error::runtime(format!("shell {what:?}: use quit, restart or settings"))),
+                _ => {
+                    return Err(mlua::Error::runtime(format!(
+                        "shell {what:?}: use quit, restart, settings, admin on or admin off"
+                    )));
+                }
             }
             Ok(())
         })?,
@@ -424,11 +429,7 @@ fn display(lua: &Lua, what: &str, a: mlua::Value, b: mlua::Value) -> mlua::Resul
 }
 
 fn run(line: &str) {
-    let _ = std::process::Command::new("cmd")
-        .raw_arg(format!("/d /s /c \"{line}\""))
-        .envs(crate::helper::environment())
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .spawn();
+    let _ = Start::shell(line).vars(crate::helper::environment()).go();
 }
 
 /// The last words of a script are what it has to say. False when the same one is still running.
@@ -446,11 +447,10 @@ fn task(title: String, line: String, busy: String) -> bool {
         crate::notices::say(&title, &busy);
     }
     let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
-        let mut c = std::process::Command::new("powershell.exe");
-        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"])
-            .arg(&line)
-            .envs(crate::helper::environment())
-            .creation_flags(CREATE_NO_WINDOW.0);
+        let c = Start::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &line])
+            .vars(crate::helper::environment())
+            .flags(CREATE_NO_WINDOW);
         let told = match crate::sources::output(c, std::time::Duration::from_secs(1800)) {
             Ok((out, code)) => {
                 let last = out

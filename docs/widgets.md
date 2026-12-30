@@ -183,7 +183,7 @@ Use a source made for the job before `command`: starting a program costs a thous
 these to close), `action.screens("only", "DELL")` and `action.screens("all")`,
 `action.display(what, ...)` (below),
 `action.task(title, powershell_line, words_while_it_runs)` (without a window; what it prints last becomes a notification), `action.wallpaper(file, ...)` (from left to right), `action.lock()`,
-`action.power("sleep" | "restart" | "off" | "sign out")`, `action.shell("quit" | "restart" | "settings")`, and `wm(command)` for windows
+`action.power("sleep" | "restart" | "off" | "sign out")`, `action.shell("quit" | "restart" | "settings" | "admin on" | "admin off")`, and `wm(command)` for windows
 ([windows.md](windows.md)).
 
 `action.display` is for monitors:

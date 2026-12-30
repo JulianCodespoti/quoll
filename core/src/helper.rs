@@ -5,6 +5,7 @@ use crate::art;
 use crate::gfx::Image;
 use crate::glass;
 use crate::hub::{Note, post};
+use crate::rights::{Start, as_user};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,10 +32,17 @@ pub fn cache() -> PathBuf {
     base
 }
 
-pub fn me(args: &[&str]) -> Command {
+/// A copy that works for the shell, with the rights of the desktop.
+pub fn me(args: &[&str]) -> Start {
+    Start::new(std::env::current_exe().unwrap_or_default())
+        .args(args)
+        .flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
+}
+
+/// A copy that stands in for the shell or watches over it, and has the same rights.
+fn equal(args: &[&str]) {
     let mut c = Command::new(std::env::current_exe().unwrap_or_default());
-    c.args(args).creation_flags(CREATE_NO_WINDOW.0 | BELOW_NORMAL_PRIORITY_CLASS.0);
-    c
+    let _ = c.args(args).creation_flags(CREATE_NO_WINDOW.0 | BELOW_NORMAL_PRIORITY_CLASS.0).spawn();
 }
 
 thread_local! {
@@ -57,7 +65,7 @@ pub fn open(target: &str) {
         // Lets the launched app come to the front.
         let _ = AllowSetForegroundWindow(u32::MAX);
     }
-    let _ = me(&["open", target]).creation_flags(CREATE_NO_WINDOW.0).spawn();
+    let _ = me(&["open", target]).flags(CREATE_NO_WINDOW).go();
 }
 
 /// Ends programs that run as administrator, and starts one `again` when that is not empty. Windows asks the user first.
@@ -66,7 +74,7 @@ pub fn end(again: String, pids: Vec<u32>) {
     let _ = unsafe { AllowSetForegroundWindow(u32::MAX) };
     let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
     let args: Vec<&str> = ["end", &again].into_iter().chain(pids.iter().map(String::as_str)).collect();
-    let _ = me(&args).spawn();
+    let _ = me(&args).go();
 }
 
 /// What has to run as administrator for that: Windows' own programs, by their whole path, so that the question names them.
@@ -117,29 +125,30 @@ pub fn environment() -> Vec<(String, String)> {
 /// Runs a helper in the background and says so when it is done.
 fn later(args: Vec<String>, done: Note) {
     let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || {
-        let _ = me(&args.iter().map(String::as_str).collect::<Vec<_>>()).status();
+        me(&args.iter().map(String::as_str).collect::<Vec<_>>()).done();
         post(done);
     });
 }
 
 /// Runs a helper and waits for it. For threads of their own only.
 pub fn ask(args: &[&str]) -> bool {
-    me(args).status().is_ok_and(|s| s.success())
+    me(args).done()
 }
 
 /// Turns monitors on or off, then says what became of it.
 pub fn screens(what: Vec<String>, done: String) {
     let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
         let list: Vec<&str> = std::iter::once("screens").chain(what.iter().map(String::as_str)).collect();
-        let out = me(&list).stderr(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).output();
-        match out {
-            Ok(o) if o.status.success() => {
+        let Ok(mut c) = me(&list).spawn(false, false, true) else { return };
+        let mut why = String::new();
+        let _ = c.errors.take().map(|mut e| std::io::Read::read_to_string(&mut e, &mut why));
+        match c.wait() {
+            0 => {
                 if !done.is_empty() {
                     crate::notices::say(&done, "");
                 }
             }
-            Ok(o) => crate::notices::say("The monitors stay as they are", String::from_utf8_lossy(&o.stderr).trim()),
-            Err(_) => {}
+            _ => crate::notices::say("The monitors stay as they are", why.trim()),
         }
     });
 }
@@ -153,11 +162,13 @@ pub fn thumbnail(file: &Path, w: i32, h: i32, to: &Path) -> bool {
 pub fn keep(name: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let (temp, to) = (cache().join(format!("{name}.new")), cache().join(name));
-    let mut f = std::fs::File::create(&temp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(temp, to)
+    as_user(|| {
+        let mut f = std::fs::File::create(&temp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(temp, to)
+    })?
 }
 
 /// Brings the file index up to date in the background, then posts `Indexed`.
@@ -213,7 +224,7 @@ pub fn icon_file(exe: &str) -> PathBuf {
 }
 
 pub fn sleep() {
-    let _ = me(&["sleep"]).spawn();
+    let _ = me(&["sleep"]).go();
 }
 
 /// Which picture hangs on which monitor, as the helper last saw it: the monitor's place, the file, and the monitor as `displays` calls it.
@@ -233,7 +244,28 @@ pub fn walls() -> Vec<(i32, i32, String, String)> {
 
 /// Second process that puts the desktop back if the shell dies without doing so itself.
 pub fn guard() {
-    let _ = me(&["guard", &std::process::id().to_string()]).spawn();
+    equal(&["guard", &std::process::id().to_string()]);
+}
+
+/// Has the shell run as administrator, or no longer. A copy that outlives this shell sees to it, and Windows asks the user first.
+pub fn admin(on: bool) {
+    // Lets the question come to the front.
+    let _ = unsafe { AllowSetForegroundWindow(u32::MAX) };
+    let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
+        let Ok(mut c) = me(&["admin", if on { "on" } else { "off" }]).spawn(false, false, true) else { return };
+        let mut why = String::new();
+        let _ = c.errors.take().map(|mut e| std::io::Read::read_to_string(&mut e, &mut why));
+        // When all went well, another shell is here by now.
+        if c.wait() != 0 {
+            crate::notices::say("Tileshell stays as it is", why.trim());
+        }
+    });
+}
+
+/// Starts the shell from the everyday program beside `own`.
+pub fn again(own: &Path) {
+    let quiet = own.with_file_name("tileshellw.exe");
+    let _ = Start::new(if quiet.exists() { &quiet } else { own }).args(["live"]).go();
 }
 
 /// The shell ended because the session does.
@@ -255,7 +287,7 @@ fn watch_over(pid: u32) {
         crate::wnd::release();
         // One that dies at once would only die again, and code 1 means that the user ended it in Task Manager.
         if code == ENDED || code != 1 && started.elapsed().as_secs() > 20 {
-            let _ = me(&["live"]).spawn();
+            equal(&["live"]);
         }
     }
 }
@@ -264,10 +296,8 @@ fn watch_over(pid: u32) {
 pub fn picture(key: &str, bytes: &[u8]) -> bool {
     const SIDE: i32 = 104;
     let (from, to) = (cache().join(format!("{key}.src")), cache().join(format!("{key}.raw")));
-    let ok = std::fs::write(&from, bytes).is_ok()
-        && me(&["decode", &from.to_string_lossy(), &to.to_string_lossy(), &SIDE.to_string()])
-            .status()
-            .is_ok_and(|s| s.success());
+    let ok = as_user(|| std::fs::write(&from, bytes)).is_ok_and(|w| w.is_ok())
+        && ask(&["decode", &from.to_string_lossy(), &to.to_string_lossy(), &SIDE.to_string()]);
     let raw = std::fs::read(&to).unwrap_or_default();
     if !ok || raw.len() != (SIDE * SIDE * 4) as usize {
         return false;
@@ -419,7 +449,7 @@ pub fn write_part(photo: HBITMAP, x: i32, y: i32, w: i32, h: i32, file: &Path) -
     use std::io::Write;
     const ROWS: i32 = 32;
     let bad = |_| Error::from(E_FAIL);
-    let mut out = std::fs::File::create(file).map_err(bad)?;
+    let mut out = as_user(|| std::fs::File::create(file)).flatten().map_err(bad)?;
     unsafe {
         let (from, to) = (CreateCompatibleDC(None), CreateCompatibleDC(None));
         let head = BITMAPINFO {
@@ -657,6 +687,11 @@ pub fn main(args: &[String]) -> Option<i32> {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
                 environment().into_iter().for_each(|(k, v)| std::env::set_var(k, v));
                 ok(start(a(1)))
+            }
+            "start" => Some(crate::rights::start(a(1), a(2).parse().unwrap_or(0))),
+            "rights" => {
+                println!("{} {}", if crate::rights::plain() { "plain" } else { "more" }, a(1).len());
+                Some(0)
             }
             "end" => {
                 let mut pids: Vec<u32> = args[2..].iter().filter_map(|p| p.parse().ok()).collect();

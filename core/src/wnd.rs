@@ -260,29 +260,38 @@ pub fn path(pid: u32) -> Option<String> {
     }
 }
 
-/// Whether a program runs as administrator while the shell does not. Windows then keeps nearly everything from it that others
-/// send, also what a second copy of itself says before it goes.
-pub fn above(pid: u32) -> bool {
-    /// Also true when Windows does not even let us ask.
-    unsafe fn raised(process: HANDLE) -> bool {
-        unsafe {
-            let mut token = HANDLE::default();
-            if let Err(e) = OpenProcessToken(process, TOKEN_QUERY, &mut token) {
-                return e.code() == ERROR_ACCESS_DENIED.to_hresult();
-            }
-            let (mut t, mut n) = (TOKEN_ELEVATION::default(), 0);
-            let size = size_of::<TOKEN_ELEVATION>() as u32;
-            let ok = GetTokenInformation(token, TokenElevation, Some((&raw mut t).cast()), size, &mut n).is_ok();
-            let _ = CloseHandle(token);
-            ok && t.TokenIsElevated != 0
+/// Whether a program runs as administrator. Also true when Windows does not even let us ask.
+unsafe fn raised(process: HANDLE) -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if let Err(e) = OpenProcessToken(process, TOKEN_QUERY, &mut token) {
+            return e.code() == ERROR_ACCESS_DENIED.to_hresult();
         }
+        let (mut t, mut n) = (TOKEN_ELEVATION::default(), 0);
+        let size = size_of::<TOKEN_ELEVATION>() as u32;
+        let ok = GetTokenInformation(token, TokenElevation, Some((&raw mut t).cast()), size, &mut n).is_ok();
+        let _ = CloseHandle(token);
+        ok && t.TokenIsElevated != 0
     }
+}
+
+fn admin(pid: u32) -> bool {
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let out = raised(p) && !raised(GetCurrentProcess());
+        let out = raised(p);
         let _ = CloseHandle(p);
         out
     }
+}
+
+/// Whether a program has more rights than the shell. Windows then keeps nearly everything from it that we send.
+pub fn above(pid: u32) -> bool {
+    !unsafe { raised(GetCurrentProcess()) } && admin(pid)
+}
+
+/// Whether a program has more rights than what the shell opens. A second copy of it could then not tell the first to show its window.
+pub fn deaf(pid: u32) -> bool {
+    above(pid) || crate::rights::raised() && admin(pid)
 }
 
 /// A readable name for a program that has none in the app list.
@@ -780,13 +789,12 @@ pub fn stay_open() {
 }
 
 /// Has the shell start with Windows, or no longer.
-pub fn autostart(on: bool) -> windows::core::Result<()> {
+pub fn autostart(own: &std::path::Path, on: bool) -> windows::core::Result<()> {
     use windows::Win32::System::Registry::*;
     let (place, name) = (w!(r"Software\Microsoft\Windows\CurrentVersion\Run"), w!("Tileshell"));
     // The one without a console, where there is one.
-    let own = std::env::current_exe().unwrap_or_default();
     let quiet = own.with_file_name("tileshellw.exe");
-    let line = format!("\"{}\" live", if quiet.exists() { quiet } else { own }.display());
+    let line = format!("\"{}\" live", if quiet.exists() { &quiet } else { own }.display());
     if on {
         let line = HSTRING::from(line);
         let size = (line.len() as u32 + 1) * 2;

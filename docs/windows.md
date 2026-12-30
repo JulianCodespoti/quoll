@@ -71,8 +71,19 @@ in focus.
 A rule in `windows.lua` has `app` (the file name without `.exe`) or `title` (any part of it), and any of `float`, `pin` (popped out from
 the start), `ignore`, `workspace` and `size`. The first that fits counts.
 
+## As administrator
+
+Search for **Tileshell: run as administrator**, or type `tileshell admin on`: now and at every logon the shell runs as administrator. Windows asks for permission once. From then on every window
+tiles, moves and closes like any other. **Tileshell: run without administrator** or `tileshell admin off` goes back.
+
+- A copy of the shell lies in `C:\Program Files\Tileshell`, where other programs cannot change it, and a task called Tileshell starts it. After an
+  update or a change to `shell/`, `tileshell admin on` brings the copy up to date; `install.ps1` does so by itself. Your own settings work as before.
+- What the shell opens has ordinary rights, as if you had opened it in Explorer. Before anything is switched on, this is tried out.
+- What it means for safety is in [SECURITY.md](../SECURITY.md).
+
 ## What cannot be done
 
-- Windows of programs that run as administrator cannot be moved, and shortcuts do not reach the shell while one has the focus.
-  That is a rule of Windows. Ctrl+Alt+Del, the lock screen and the question for administrator rights belong to Windows too.
+- Windows of programs that run as administrator cannot be moved, and shortcuts do not reach the shell while one has the focus,
+  unless the shell runs [as administrator](#as-administrator) itself.
+- Ctrl+Alt+Del, the lock screen and the question for administrator rights belong to Windows.
 - While a game is in front, Alt belongs to the game, except with a number, Tab or Escape.

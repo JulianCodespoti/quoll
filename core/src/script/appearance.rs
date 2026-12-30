@@ -42,7 +42,7 @@ pub fn save(before: &str, text: &str) -> Result<(), String> {
         }
         result
     };
-    write().map_err(|e| format!("{FILE}: {e}"))
+    crate::rights::as_user(write).flatten().map_err(|e| format!("{FILE}: {e}"))
 }
 
 impl Script {

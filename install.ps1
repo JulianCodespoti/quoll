@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Installs, updates or removes Tileshell for this user. Needs no administrator.
+  Installs, updates or removes Tileshell for this user. Needs no administrator, unless the shell was set to run as one.
 .EXAMPLE
   irm https://raw.githubusercontent.com/JulianCodespoti/tileshell/main/install.ps1 | iex
 .EXAMPLE
@@ -36,8 +36,18 @@ param(
         throw 'Tileshell is still running. Close it and try again.'
     }
 
+    # Whether it was set to run as administrator. That is a copy of its own, which this one switches on and off.
+    function Test-Admin {
+        $ErrorActionPreference = 'Continue'
+        (Test-Path $exe) -and (Test-Path (Join-Path $env:ProgramFiles 'Tileshell\tileshell.exe')) -and ((& $exe admin 2>&1) -eq 'on')
+    }
+
     if ($Uninstall) {
         if (-not (Test-Path $exe)) { Write-Host "There is no Tileshell in $Folder."; return }
+        if (Test-Admin) {
+            & $exe admin off
+            if (Test-Admin) { throw 'Tileshell still runs as administrator, so nothing was removed.' }
+        }
         Stop-Shell | Out-Null
         & $exe autostart off
         # One that crashed may have left something hidden. Another Tileshell would lose its hold on the desktop, though.
@@ -85,6 +95,11 @@ param(
     }
     finally { Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue }
 
+    if (Test-Admin) {
+        Write-Host 'Windows asks for permission to bring the copy that runs as administrator up to date.'
+        & $exe admin on
+        return
+    }
     if ($ran) {
         Start-Process (Join-Path $Folder 'tileshellw.exe') live
         Write-Host 'Tileshell is up to date and running again.'

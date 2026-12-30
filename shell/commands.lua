@@ -168,5 +168,7 @@ return {
   -- The shell itself
   { title = "Tileshell: my settings", icon = "folder", keywords = "config configure customise customize preferences shell", run = function() action.shell "settings" end },
   { title = "Tileshell: restart", icon = "refresh-cw", keywords = "reload shell", run = function() action.shell "restart" end },
+  { title = "Tileshell: run as administrator", sure = true, icon = "shield-check", keywords = "admin elevated rights shell update", run = function() action.shell "admin on" end },
+  { title = "Tileshell: run without administrator", sure = true, icon = "shield-off", keywords = "admin elevated rights shell normal", run = function() action.shell "admin off" end },
   { title = "Tileshell: quit", sure = true, icon = "circle-x", keywords = "exit stop shell taskbar back", run = function() action.shell "quit" end },
 }

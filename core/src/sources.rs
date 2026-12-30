@@ -1,10 +1,9 @@
 //! Every kind of live data a widget can read. To add one, add a line to `make`.
 
 use crate::hub::{Feed, Note, Value, Values, post};
+use crate::rights::Start;
 use crate::{agents, audio, headset, json, media, shots, wifi};
 use mlua::Table;
-use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Wdk::Graphics::Direct3D::*;
@@ -16,9 +15,7 @@ use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::*;
-use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, GetSystemTimes, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-};
+use windows::Win32::System::Threading::{GetSystemTimes, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 pub fn make(kind: &str, args: Option<Table>) -> Result<(String, Feed), String> {
@@ -409,31 +406,29 @@ pub fn runs(program: &str) -> bool {
 }
 
 /// Runs a program to its end, or to that of the time it is given. Returns what it wrote and its code.
-pub fn output(mut c: Command, limit: Duration) -> std::io::Result<(String, i32)> {
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let mut out = child.stdout.take().unwrap();
+pub fn output(c: Start, limit: Duration) -> std::io::Result<(String, i32)> {
+    let mut child = c.spawn(false, true, false)?;
+    let out = child.output.take();
     let read = std::thread::spawn(move || {
         let mut b = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut out, &mut b);
+        let _ = out.map(|mut o| std::io::Read::read_to_end(&mut o, &mut b));
         b
     });
     let start = Instant::now();
-    let status = loop {
-        if let Some(s) = child.try_wait()? {
-            break s;
+    let code = loop {
+        if let Some(c) = child.ended() {
+            break c;
         }
         if start.elapsed() > limit {
-            child.kill()?;
+            child.kill();
         }
         std::thread::sleep(Duration::from_millis(15));
     };
-    Ok((String::from_utf8_lossy(&read.join().unwrap_or_default()).trim_end().to_string(), status.code().unwrap_or(-1)))
+    Ok((String::from_utf8_lossy(&read.join().unwrap_or_default()).trim_end().to_string(), code))
 }
 
 fn command(line: &str) -> Values {
-    let mut c = Command::new("cmd");
-    c.raw_arg(format!("/d /s /c \"{line}\"")).creation_flags(CREATE_NO_WINDOW.0);
-    match output(c, Duration::from_secs(15)) {
+    match output(Start::shell(line), Duration::from_secs(15)) {
         Ok((out, code)) => vec![
             ("ok", (code == 0).into()),
             ("code", (code as f64).into()),

@@ -85,7 +85,12 @@ pub fn at(due: u64) -> String {
 fn save() {
     let text: String = ALL.lock().unwrap().iter().map(|(t, w)| format!("{t}\t{w}\n")).collect();
     let file = crate::helper::cache().join(FILE);
-    let _ = if text.is_empty() { std::fs::remove_file(file) } else { std::fs::write(file, text) };
+    let _ =
+        crate::rights::as_user(
+            || {
+                if text.is_empty() { std::fs::remove_file(file) } else { std::fs::write(file, text) }
+            },
+        );
     tell();
 }
 

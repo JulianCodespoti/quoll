@@ -473,8 +473,15 @@ pub fn host(live: bool) -> HWND {
         )
         .expect("host window");
         SetWindowLongPtrW(h, GWLP_USERDATA, Id::Host.pack());
+        hear(h, &[WM_COPYDATA]);
         h
     }
+}
+
+/// Has Windows pass on what programs with fewer rights than the shell may tell this window. When the shell runs as administrator,
+/// it would keep that to itself.
+fn hear(h: HWND, what: &[u32]) {
+    what.iter().for_each(|m| drop(unsafe { ChangeWindowMessageFilterEx(h, *m, MSGFLT_ALLOW, None) }));
 }
 
 enum Store {
@@ -537,6 +544,9 @@ impl Surface {
                 )
                 .expect("window");
                 SetWindowLongPtrW(h, GWLP_USERDATA, id.pack());
+                if matches!(id, Id::Bar(_)) {
+                    hear(h, &[WM_APPBAR, WM_SETTINGCHANGE]);
+                }
                 s.hwnd = Some(h);
                 if id == Id::Bar(0) {
                     LOWEST.set(h.0 as isize);

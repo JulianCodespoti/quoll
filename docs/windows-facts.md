@@ -14,6 +14,9 @@ before relying on it; the module named has the code. If you build anything that 
 - **Settings and other Store apps live in a frame that Windows lends them** (`ApplicationFrameHost.exe`). At first there is only the frame with a
   title, and the program behind it is known a moment later.
 - **Windows of administrators cannot be moved or read**, and your keyboard hook hears nothing while one has the focus.
+  If you run as administrator yourself, three things change: what you start is administrator too, unless you lend it the rights of the desktop's own
+  process (`CreateProcessWithTokenW`, `rights.rs`); messages of ordinary programs no longer reach you until you let each through
+  (`ChangeWindowMessageFilterEx`); and a task that is to live on needs a time limit of zero and priority 4, or it is slow and ends after three days.
 
 ## The keyboard
 
