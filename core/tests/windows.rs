@@ -615,6 +615,55 @@ fn windows_come_back_after_a_restart() {
     assert!(!d.state().is_empty());
 }
 
+const HEARD: &str = "TILESHELL_TEST_HEARD";
+
+/// No test, but the program that the next one starts from this same file: an icon in the tray, and a note of each click.
+#[test]
+#[ignore = "the test below starts it"]
+fn the_program_with_an_icon() {
+    use std::io::Write;
+    use windows::Win32::UI::Shell::*;
+    const CALL: u32 = WM_APP + 1;
+    fn note(what: &str) {
+        let file = std::env::var_os(HEARD).expect("started by its test");
+        let mut f = std::fs::OpenOptions::new().append(true).create(true).open(file).unwrap();
+        writeln!(f, "{what}").unwrap();
+    }
+    unsafe extern "system" fn hear(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe {
+            match m {
+                CALL if lp.0 as u32 == WM_LBUTTONUP => note("left"),
+                WM_DESTROY => PostQuitMessage(0),
+                _ => return DefWindowProcW(h, m, wp, lp),
+            }
+        }
+        LRESULT(0)
+    }
+    unsafe {
+        let class = WNDCLASSW { lpfnWndProc: Some(hear), lpszClassName: w!("TileshellTestIcon"), ..Default::default() };
+        RegisterClassW(&class);
+        let style = (WINDOW_EX_STYLE(0), WS_OVERLAPPED);
+        let h =
+            CreateWindowExW(style.0, class.lpszClassName, None, style.1, 0, 0, 0, 0, None, None, None, None).unwrap();
+        let mut n = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: h,
+            uID: 1,
+            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uCallbackMessage: CALL,
+            hIcon: LoadIconW(None, IDI_INFORMATION).unwrap(),
+            ..Default::default()
+        };
+        "a test".encode_utf16().zip(&mut n.szTip).for_each(|(c, t)| *t = c);
+        let there = FindWindowW(w!("Shell_TrayWnd"), None).is_ok();
+        note(&format!("tray {there}, taken {}", Shell_NotifyIconW(NIM_ADD, &n).as_bool()));
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+            DispatchMessageW(&m);
+        }
+    }
+}
+
 /// A program with nothing but an icon in the tray is opened, quit and force quit from there.
 #[test]
 fn a_program_in_the_tray_is_opened_and_ended() {
@@ -633,19 +682,8 @@ fn a_program_in_the_tray_is_opened_and_ended() {
         end } }",
     )
     .unwrap();
-    let (script, heard) = (d.dir.join("icon.ps1"), d.dir.join("heard.txt"));
-    std::fs::write(
-        &script,
-        format!(
-            "Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-            $i = New-Object System.Windows.Forms.NotifyIcon
-            $i.Icon = [System.Drawing.SystemIcons]::Information; $i.Text = 'a test'; $i.Visible = $true
-            $i.add_MouseUp({{ Add-Content '{}' $_.Button }})
-            [System.Windows.Forms.Application]::Run()",
-            heard.display()
-        ),
-    )
-    .unwrap();
+    let heard = d.dir.join("heard.txt");
+    unsafe { std::env::set_var(HEARD, &heard) };
     unsafe { std::env::set_var("TILESHELL_CACHE", d.dir.join("cache")) };
     d.live();
     std::thread::sleep(Duration::from_millis(700));
@@ -660,14 +698,16 @@ fn a_program_in_the_tray_is_opened_and_ended() {
     let until = |what: &str, ok: &dyn Fn() -> bool| {
         let start = Instant::now();
         while !ok() {
-            assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+            let said = |f: &str| std::fs::read_to_string(d.dir.join(f)).unwrap_or_default();
+            let late = start.elapsed() > Duration::from_secs(20);
+            assert!(!late, "{what}; it says {:?}, the shell {}", said("heard.txt"), said("tray.txt"));
             std::thread::sleep(Duration::from_millis(50));
         }
         start.elapsed()
     };
     let program = || {
-        let p =
-            d.run(&format!("powershell.exe -NoProfile -Sta -ExecutionPolicy Bypass -File \"{}\"", script.display()));
+        let own = std::env::current_exe().unwrap();
+        let p = d.run(&format!("\"{}\" the_program_with_an_icon --exact --ignored", own.display()));
         until("its icon arrives", &|| icons() == 1);
         p
     };
@@ -682,7 +722,7 @@ fn a_program_in_the_tray_is_opened_and_ended() {
 
     let p = program();
     choose("open");
-    until("a click reaches it", &|| std::fs::read_to_string(&heard).is_ok_and(|t| t.contains("Left")));
+    until("a click reaches it", &|| std::fs::read_to_string(&heard).is_ok_and(|t| t.contains("left")));
     assert!(!ended(&p));
     choose("quit");
     until("it quits", &|| ended(&p));
