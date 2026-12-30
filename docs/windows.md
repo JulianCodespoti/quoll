@@ -33,6 +33,7 @@ return {
 
 Tap Alt+Tab to go back to the last window. Hold Alt to see the list. Tab and Shift+Tab, or the arrow keys, go through it
 without moving windows. Release Alt to choose or press Escape to cancel. The list keeps its order until you let go.
+Every window has a live preview, on other workspaces too. Games and minimised windows show their icon instead.
 
 The window comes into view on its own monitor and workspace, even if minimised or behind a group tab. The pointer stays put.
 An ordinary floating window can go behind the tile you choose. Pop it out with Super+O if it should stay above the tiles.

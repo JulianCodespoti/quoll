@@ -64,7 +64,7 @@ const LOOKS: [u64; 4] = [0, 40, 150, 400];
 
 /// A copy shows what is seen of a window, without the invisible frame around it. But the part of it to be shown is counted from
 /// the corner of that frame.
-fn seen(key: Key) -> Rect {
+pub fn seen(key: Key) -> Rect {
     let (r, o) = (crate::wnd::bounds(key), crate::wnd::outer(key));
     Rect::new(r.x - o.x, r.y - o.y, r.w, r.h)
 }

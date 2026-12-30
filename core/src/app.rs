@@ -2869,7 +2869,8 @@ impl App {
             }
         }
         self.heed_list();
-        moving |= self.banner_frame() | self.overview_frame() | self.osd_frame() | self.names_frame();
+        moving |=
+            self.banner_frame() | self.overview_frame() | self.osd_frame() | self.names_frame() | self.switcher_frame();
         if let Some(w) = &self.wm {
             let views: Vec<Option<bool>> = (0..self.bars.len())
                 .map(|b| {

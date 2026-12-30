@@ -100,6 +100,12 @@ impl App {
         self.switcher = Some(s);
     }
 
+    /// The next picture of the strip, while something on it moves.
+    pub(super) fn switcher_frame(&mut self) -> bool {
+        let strip = self.switcher.as_mut().and_then(|s| s.strip.as_mut());
+        strip.is_some_and(|s| s.frame(&mut self.kit.fonts, &self.script.theme))
+    }
+
     pub(super) fn refresh_switcher(&mut self) {
         let (Some(s), Some(w)) = (&mut self.switcher, &self.wm) else { return };
         s.prune(|k| w.desk().has(k));
@@ -107,7 +113,7 @@ impl App {
             self.cancel_switcher();
         } else if let Some(strip) = &mut s.strip {
             // Display, wallpaper or theme changes can also change the glass under the list.
-            strip.frost = None;
+            strip.stale = true;
             self.show_switcher();
         }
     }

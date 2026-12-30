@@ -278,6 +278,25 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// Draws only what lies outside the round corners of `r`: the pixels of `below`, which has the size of this canvas. Whatever
+    /// square thing lies between the two looks round then.
+    pub fn round_off(&mut self, r: Rect, radius: f32, below: &[u32]) {
+        let side = ((radius * REACH).min(r.w.min(r.h) as f32 / 2.0)).ceil() as i32;
+        let clip = self.clip;
+        for (x, y) in
+            [(r.x, r.y), (r.right() - side, r.y), (r.x, r.bottom() - side), (r.right() - side, r.bottom() - side)]
+        {
+            self.clip = clip.cut(Rect::new(x, y, side, side));
+            let part = self.clip;
+            for y in part.y..if part.empty() { part.y } else { part.bottom() } {
+                let row = (y * self.w + part.x) as usize..(y * self.w + part.right()) as usize;
+                self.px[row.clone()].copy_from_slice(&below[row]);
+            }
+            self.shape(r, radius, 0, |px, _, _, cover| *px = scale(*px, 255 - cover));
+        }
+        self.clip = clip;
+    }
+
     pub fn focus(&mut self, r: Rect, radius: f32, line: i32, (from, to): (Color, Color)) {
         self.shape(r, radius, line, |px, x, y, cover| {
             *px = over(*px, from.diagonal(to, r, x, y).premul(cover));

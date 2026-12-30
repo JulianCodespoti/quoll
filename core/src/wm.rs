@@ -81,12 +81,6 @@ pub struct Win {
     back: Option<Instant>,
 }
 
-impl Win {
-    pub fn shown(&self) -> bool {
-        !self.hidden && !self.small && !self.owed && !self.fresh
-    }
-}
-
 enum Motion {
     None,
     Flow,
