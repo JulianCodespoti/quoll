@@ -5,6 +5,8 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
 - A new look for the Alt+Tab list: large live previews in the shape of their windows, sized to the monitor and also of windows on other
   workspaces, with the icon of each app and one light that glides to the choice. Only the chosen window is named.
 
