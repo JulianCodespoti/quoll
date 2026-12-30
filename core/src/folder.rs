@@ -30,6 +30,9 @@ pub struct Watch {
     asked: bool,
 }
 
+// The handles belong to the process, and what Windows writes to stays where it is on the heap.
+unsafe impl Send for Watch {}
+
 impl Watch {
     /// With `deep`, the folders below it too.
     pub fn new(path: &Path, deep: bool, bell: Option<&Bell>) -> Option<Watch> {
@@ -58,25 +61,32 @@ impl Watch {
         }
     }
 
+    /// Windows keeps every change from here on until somebody waits for it. It stops when the thread that called this ends.
+    pub fn listen(&mut self) {
+        if self.asked {
+            return;
+        }
+        unsafe {
+            *self.way = OVERLAPPED { hEvent: self.done, ..Default::default() };
+            self.asked = ReadDirectoryChangesW(
+                self.folder,
+                self.buf.as_mut_ptr().cast(),
+                self.buf.len() as u32 * 4,
+                self.deep,
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
+                None,
+                Some(&mut *self.way),
+                None,
+            )
+            .is_ok();
+        }
+    }
+
     /// What changed, named from the folder on. `None` when the time ran out; an empty list when the bell
     /// rang, or when too much changed to be named.
     pub fn wait(&mut self, time: Option<Duration>) -> Option<Vec<String>> {
+        self.listen();
         unsafe {
-            if !self.asked {
-                *self.way = OVERLAPPED { hEvent: self.done, ..Default::default() };
-                let what = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME;
-                self.asked = ReadDirectoryChangesW(
-                    self.folder,
-                    self.buf.as_mut_ptr().cast(),
-                    self.buf.len() as u32 * 4,
-                    self.deep,
-                    what,
-                    None,
-                    Some(&mut *self.way),
-                    None,
-                )
-                .is_ok();
-            }
             let on: Vec<HANDLE> = [self.asked.then_some(self.done), self.bell].into_iter().flatten().collect();
             let ms = time.map_or(INFINITE, |t| t.as_millis() as u32);
             // Without a folder and a bell there is nothing to wait for but the time.
@@ -145,6 +155,18 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_what_changes_before_another_thread_waits() {
+        let dir = std::env::temp_dir().join(format!("tileshell-listen-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut w = Watch::new(&dir, true, None).unwrap();
+        w.listen();
+        std::fs::write(dir.join("a.ini"), "x").unwrap();
+        let heard = std::thread::spawn(move || w.wait(Some(Duration::from_secs(5)))).join().unwrap();
+        assert!(heard.is_some_and(|names| names.iter().any(|n| n == "a.ini")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn names_what_changed_and_hears_the_bell() {

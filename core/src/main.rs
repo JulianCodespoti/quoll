@@ -154,10 +154,20 @@ fn send(h: HWND, text: &str) {
     unsafe { SendMessageW(h, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&d as *const _ as isize))) };
 }
 
+/// Listens to the folders with settings. This comes before they are read: an edit in between would be missed for good.
+fn listen(config: &Path) -> Vec<(PathBuf, folder::Watch)> {
+    let dirs = std::iter::once(config.to_path_buf()).chain(script::home());
+    dirs.filter_map(|dir| {
+        let mut w = folder::Watch::new(&dir, true, None)?;
+        w.listen();
+        Some((dir, w))
+    })
+    .collect()
+}
+
 /// Tells the shell which config files were edited, without sleeping for a timer tick.
-fn watch(dir: PathBuf) {
+fn watch((dir, mut w): (PathBuf, folder::Watch)) {
     let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
-        let Some(mut w) = folder::Watch::new(&dir, true, None) else { return };
         while let Some(names) = w.wait(None) {
             // An editor may first truncate or rename the original out of the way. A complete
             // replacement never waits. Give an empty or missing file one chance to settle.
@@ -230,12 +240,12 @@ fn main() {
                 fail("the shell is already running".into());
             }
             log_errors();
-            let mut app = start(Mode::Live);
-            watch(config);
             if let Some(h) = script::home() {
-                let _ = std::fs::create_dir_all(&h);
-                watch(h);
+                let _ = std::fs::create_dir_all(h);
             }
+            let folders = listen(&config);
+            let mut app = start(Mode::Live);
+            folders.into_iter().for_each(watch);
             app.run();
             // The guard starts the shell again after any end but one that was meant, and after a shutdown that was called off.
             std::process::exit(app.code as i32);
@@ -243,11 +253,9 @@ fn main() {
         Some("feel") => bench::feel(&mut start(Mode::Away)),
         Some("bench") => {
             bench::open(Path::new(&option("--log").unwrap_or("bench.log".into())));
+            let folders = listen(&config);
             let mut app = start(Mode::Away);
-            watch(config);
-            if let Some(dir) = script::home() {
-                watch(dir);
-            }
+            folders.into_iter().for_each(watch);
             app.frame();
             bench::stamp("first_frame");
             app.set_query("settings");

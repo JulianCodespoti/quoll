@@ -21,7 +21,7 @@ Different from before:
 - With focus following the mouse, search, Alt+Tab, workspace shortcuts and new apps use the monitor under the
   pointer. Hovering gives a window the keyboard without raising it over other windows; a click raises it.
 - The border of the window in use has one colour, your accent. Set `active_to = "violet"` in `windows.lua` to keep the gradient.
-- Saved settings show at once, and an open panel stays open.
+- Saved settings show at once, and an open panel stays open. What is saved while the shell starts is no longer missed.
 - Sizes have limits now: in `windows.lua` `gaps_in` up to 40, `gaps_out` up to 64 and `border` up to 10; those for `theme.lua` are in
   [the table](docs/settings.md#appearance). A widget may be on a bar only once. `tileshell check` names whatever does not fit.
 
