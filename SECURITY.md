@@ -32,8 +32,8 @@ it with you.
 Releases are built by GitHub from the tagged source, not on anybody's PC. They are not signed, but you can check where they come from:
 
 ```powershell
-gh release download v0.2.1 --repo JulianCodespoti/tileshell --pattern "*.zip"
-gh attestation verify tileshell-0.2.1-windows-x64.zip --repo JulianCodespoti/tileshell
+gh release download v0.2.2 --repo JulianCodespoti/tileshell --pattern "*.zip"
+gh attestation verify tileshell-0.2.2-windows-x64.zip --repo JulianCodespoti/tileshell
 ```
 
 `install.ps1 -Zip <that file>` then installs exactly this one.

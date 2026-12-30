@@ -24,7 +24,7 @@ body:
     attributes:
       label: Tileshell and Windows
       description: The release or commit, and what `winver` shows.
-      placeholder: v0.2.1, Windows 11 25H2 (26200)
+      placeholder: v0.2.2, Windows 11 25H2 (26200)
     validations: { required: true }
   - type: input
     id: screens
