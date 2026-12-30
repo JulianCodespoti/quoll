@@ -104,7 +104,8 @@ impl Shell {
     fn mark(&self, file: &str) -> String {
         let p = self.dir.join(file);
         let text = wait(file, || std::fs::read_to_string(&p).ok().filter(|t| !t.trim().is_empty()));
-        std::fs::remove_file(&p).unwrap();
+        // Whoever wrote it may still have it open.
+        wait("the mark to go", || std::fs::remove_file(&p).ok());
         text.trim().to_string()
     }
 
