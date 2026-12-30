@@ -10,7 +10,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -60,15 +60,6 @@ name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
-
-[[package]]
-name = "tileshell"
-version = "0.1.0"
-dependencies = [
- "mlua",
- "windows",
- "windows-core",
-]
 
 [[package]]
 name = "itoa"
@@ -304,6 +295,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tileshell"
+version = "0.2.0"
+dependencies = [
+ "mlua",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

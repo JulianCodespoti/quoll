@@ -5,14 +5,25 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+New:
+
+- **Appearance**, in search and in Control Centre: six looks, live sliders, and where each widget goes. It writes one small file,
+  [`appearance.ini`](docs/settings.md#appearance), that you or your agent can edit just as well.
+- Bars at the top or the bottom, and your choice of font, corners, wallpaper blur and motion.
 - [Switch by last use](docs/windows.md#switch-by-last-use) with an optional Alt+Tab window list. Tap to go back or hold to choose
-  across workspaces and monitors. The shortcuts you already have stay the same.
+  across workspaces and monitors. The shortcuts you already have stay the same. By
+  [@dominic-codespoti](https://github.com/dominic-codespoti).
+
+Different from before:
+
 - With focus following the mouse, search, Alt+Tab, workspace shortcuts and new apps use the monitor under the
-  pointer. Hovering gives a window the keyboard without raising it over other windows.
-- Alt+Tab uses the same wallpaper glass as search. The selected window and focus outlines follow the theme accent
-  together. Set `active_to = "violet"` in `windows.lua` to keep the previous gradient.
-- Appearance in search and Control Centre: six looks, live controls and one optional `appearance.ini` overlay for people and agents.
-- Top or bottom bars, adjustable fonts, corners, wallpaper blur and motion. Saving no longer waits 60 ms, drops the panel or leaves the bar at its old height.
+  pointer. Hovering gives a window the keyboard without raising it over other windows; a click raises it.
+- The border of the window in use has one colour, your accent. Set `active_to = "violet"` in `windows.lua` to keep the gradient.
+- Saved settings show at once, and an open panel stays open.
+- Sizes have limits now: in `windows.lua` `gaps_in` up to 40, `gaps_out` up to 64 and `border` up to 10; those for `theme.lua` are in
+  [the table](docs/settings.md#appearance). A widget may be on a bar only once. `tileshell check` names whatever does not fit.
 
 ## [0.1.0] - 2026-12-29
 
