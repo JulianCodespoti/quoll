@@ -835,6 +835,7 @@ impl App {
                     }
                 }
                 Ask::App(what, key) => self.app_command(&what, &key),
+                Ask::Quit(how, icon) => self.quit_icon(&icon, how),
                 Ask::Notice(what, id) => self.notice_command(&what, id),
             }
         }
@@ -850,8 +851,28 @@ impl App {
         let id = self.catalog.apps[n].id.clone();
         match self.dock.items.iter().position(|i| i.key == id) {
             Some(i) => self.launch(i),
+            None if self.reach(n) => {}
             None => helper::open(&Catalog::target(&id)),
         }
+    }
+
+    /// Opens an app that runs as administrator by its icon in the tray. A second copy of it would ask the first to show its window
+    /// and go, and Windows does not let that through. False for any other, which is to be opened as usual.
+    fn reach(&mut self, n: usize) -> bool {
+        let all = self.running(n);
+        let Some((icon, windows)) =
+            all.iter().filter(|p| wnd::above(p.0)).find_map(|p| Some((tray::icon_of(p.0)?, &p.1)))
+        else {
+            return false;
+        };
+        match (windows.first(), &mut self.wm) {
+            (Some(k), Some(w)) => w.take(*k, true),
+            _ => {
+                helper::opens(&Catalog::target(&self.catalog.apps[n].id));
+                tray::click(&icon, false);
+            }
+        }
+        true
     }
 
     /// Runs a widget's handler, then redraws that widget.
@@ -918,8 +939,10 @@ impl App {
 
     fn launch(&mut self, i: usize) {
         let key = self.dock.items[i].key.clone();
-        if self.catalog.apps.iter().any(|a| a.id == key) {
-            helper::open(&Catalog::target(&key));
+        if let Some(n) = self.catalog.apps.iter().position(|a| a.id == key) {
+            if !self.reach(n) {
+                helper::open(&Catalog::target(&key));
+            }
             self.catalog.used(&key);
         } else {
             helper::open(&key);
@@ -2102,11 +2125,12 @@ impl App {
             wnd::snapping(false);
             wnd::stay_open();
             wnd::desktop_icons(windows.icons);
-            tray::start();
             crate::timers::start();
             crate::clips::start(self.host);
             session::first_to_know();
         }
+        // On a desktop of its own, as in the tests, there is no other taskbar, and only programs there find ours.
+        tray::start();
         self.reserve();
         let mut left = if real || std::env::var_os("TILESHELL_SESSION").is_some() { session::left() } else { None };
         if let Some((list, _)) = &mut left {
@@ -2711,6 +2735,7 @@ impl App {
                         Note::Notices(list) => self.hear(list),
                         Note::Hint(n) => self.hint(n),
                         Note::Copied => self.copied(),
+                        Note::Ended => tray::sweep(),
                         Note::Named(k, id, app) => {
                             if let Some(w) = &mut self.wm {
                                 w.named(k, id, app);

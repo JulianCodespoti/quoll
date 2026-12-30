@@ -40,6 +40,10 @@ struct Icon {
     callback: u32,
     version: u32,
     tip: String,
+    /// The path of its program; empty when Windows keeps that to itself.
+    program: String,
+    /// It runs as administrator.
+    admin: bool,
     hidden: bool,
     /// Changes with the picture, so that nobody shows an old one.
     turn: u32,
@@ -112,6 +116,8 @@ impl Tray {
                         callback: 0,
                         version: 0,
                         tip: String::new(),
+                        program: wnd::program(d.window as isize),
+                        admin: wnd::above(wnd::pid(d.window as isize)),
                         hidden: false,
                         turn: 0,
                     });
@@ -162,13 +168,19 @@ impl Tray {
             .map(|i| {
                 let tip = i.tip.lines().next().unwrap_or_default().trim();
                 // Many icons have no text; the program's name will do.
-                let tip = if tip.is_empty() { file_name(i.window) } else { tip.to_string() };
+                let tip = if tip.is_empty() { wnd::app_name(&i.program) } else { tip.to_string() };
                 (
                     tip.to_lowercase(),
                     Value::Map(vec![
                         ("id".into(), format!("{}:{}", i.window, i.id).into()),
                         ("name".into(), tip.into()),
                         ("icon".into(), format!("tray:{}:{}:{}", i.window, i.id, i.turn).into()),
+                        ("admin".into(), i.admin.into()),
+                        // Explorer's own, such as the one for removing drives, cannot be ended by themselves.
+                        (
+                            "quits".into(),
+                            (!i.program.is_empty() && !i.program.to_lowercase().ends_with(r"\explorer.exe")).into(),
+                        ),
                     ]),
                 )
             })
@@ -269,7 +281,7 @@ pub fn state() -> String {
             .map(|i| {
                 format!(
                     "tray {} {:?}{}\n",
-                    file_name(i.window),
+                    wnd::app_name(&i.program),
                     i.tip.lines().next().unwrap_or_default(),
                     if i.callback == 0 {
                         " deaf"
@@ -284,8 +296,17 @@ pub fn state() -> String {
     })
 }
 
-fn file_name(window: u32) -> String {
-    wnd::app_name(&wnd::program(window as isize))
+/// The window behind an icon, by the name the widgets have for it.
+pub fn window(id: &str) -> Option<isize> {
+    TRAY.with_borrow(|t| t.icons.iter().find(|i| format!("{}:{}", i.window, i.id) == id).map(|i| i.window as isize))
+}
+
+/// The icon of a program that can be clicked, by the number of its process.
+pub fn icon_of(pid: u32) -> Option<String> {
+    TRAY.with_borrow(|t| {
+        let fits = |i: &&Icon| !i.hidden && i.callback != 0 && wnd::pid(i.window as isize) == pid;
+        t.icons.iter().find(fits).map(|i| format!("{}:{}", i.window, i.id))
+    })
 }
 
 /// Tells the widgets about the icons again.
@@ -346,8 +367,7 @@ pub fn stop() {
     }
 }
 
-/// Clicks an icon the way the taskbar would.
-/// Clicks an icon once whatever the click was made in is closed. Its program comes forward in no time at all, and must not
+/// Clicks an icon the way the taskbar would, once whatever the click was made in is closed. Its program comes forward in no time at all, and must not
 /// be taken for one that does so on its own.
 pub fn click(id: &str, menu: bool) {
     CLICK.set(Some((id.to_string(), menu)));

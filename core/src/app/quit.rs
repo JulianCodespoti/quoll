@@ -10,7 +10,7 @@ pub(super) const FORCE: &str = "Force quit";
 
 impl App {
     /// The programs of an app that have a window or an icon in the tray. What else runs by that name, such as a server, is not meant.
-    fn running(&self, n: usize) -> Vec<(u32, Vec<Key>)> {
+    pub(super) fn running(&self, n: usize) -> Vec<(u32, Vec<Key>)> {
         let mut out: Vec<(u32, Vec<Key>)> = Vec::new();
         let mut note = |pid: u32, k: Option<Key>| match out.iter_mut().find(|p| p.0 == pid) {
             Some(p) => p.1.extend(k),
@@ -64,7 +64,31 @@ impl App {
     }
 
     pub(super) fn quit(&mut self, n: usize, how: &'static str) {
-        let (mut all, name) = (self.running(n), self.catalog.apps[n].name.clone());
+        let name = self.catalog.apps[n].name.clone();
+        // The coding agents live in Tern, also when its window is closed.
+        let spare = name == "Tern";
+        self.end(name, self.running(n), Catalog::target(&self.catalog.apps[n].id), how, spare);
+    }
+
+    /// Ends the program behind an icon in the tray.
+    pub(super) fn quit_icon(&mut self, icon: &str, how: &'static str) {
+        let Some(h) = tray::window(icon) else { return };
+        let (pid, program) = (wnd::pid(h), wnd::program(h));
+        match self.catalog.of(&program, None) {
+            Some(n) if how != FORCE => self.quit(n, how),
+            Some(n) => {
+                let app = &self.catalog.apps[n];
+                self.end(app.name.clone(), self.running(n), Catalog::target(&app.id), how, false);
+            }
+            None => {
+                let own = self.wm.iter().flat_map(|w| w.wins.keys()).copied().filter(|k| wnd::pid(*k) == pid);
+                self.end(wnd::app_name(&program), vec![(pid, own.collect())], program, how, false);
+            }
+        }
+    }
+
+    /// `spare` leaves a program running that does not go by itself.
+    fn end(&self, name: String, mut all: Vec<(u32, Vec<Key>)>, target: String, how: &'static str, spare: bool) {
         // One without a window is asked by way of its icon in the tray.
         let windows: Vec<Key> = all
             .iter()
@@ -77,9 +101,13 @@ impl App {
                 p.to_lowercase().ends_with("applicationframehost.exe") || p.to_lowercase().ends_with(r"\explorer.exe")
             })
         });
-        let target = Catalog::target(&self.catalog.apps[n].id);
-        // The coding agents live in Tern, also when its window is closed.
-        let spare = name == "Tern";
+        // Those that run as administrator hear nothing from us; ending them takes the user's permission.
+        let raised: Vec<(u32, String)> =
+            all.iter().filter(|p| wnd::above(p.0)).map(|p| (p.0, wnd::path(p.0).unwrap_or_default())).collect();
+        if how != "Quit" && !raised.is_empty() {
+            let again = if how == "Restart" { raised[0].1.clone() } else { String::new() };
+            return helper::end(again, raised.iter().map(|p| p.0).collect());
+        }
         let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || {
             if how != FORCE || all.is_empty() {
                 windows.iter().for_each(|k| wnd::close(*k));
@@ -109,8 +137,12 @@ impl App {
             }
             let gone = left.iter().all(|h| unsafe { WaitForSingleObject(*h, 3000) }.0 == 0);
             left.drain(..).for_each(|h| drop(unsafe { CloseHandle(h) }));
+            hub::post(hub::Note::Ended);
             if denied {
-                crate::notices::say(&format!("{name} runs as administrator"), "Windows lets only itself close it.");
+                crate::notices::say(
+                    &format!("{name} runs as administrator"),
+                    "Force quit asks Windows for permission to end it.",
+                );
             } else if how == "Restart" && (gone || spare) && !asks {
                 std::thread::sleep(Duration::from_millis(400));
                 helper::open(&target);

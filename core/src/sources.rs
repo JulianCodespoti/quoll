@@ -313,6 +313,27 @@ fn disk(drive: &str) -> Values {
     ]
 }
 
+/// The processes that these started from their own program, such as a worker, which would outlive them.
+pub fn kin(pids: &[u32]) -> Vec<u32> {
+    let mut all = Vec::new();
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(snap, &mut e).is_ok();
+            while more {
+                let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
+                all.push((e.th32ProcessID, e.th32ParentProcessID, e.szExeFile[..len].to_vec()));
+                more = Process32NextW(snap, &mut e).is_ok();
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+    let of = |pid: u32| all.iter().find(|p| p.0 == pid);
+    let own =
+        |p: &&(u32, u32, Vec<u16>)| pids.contains(&p.1) && !pids.contains(&p.0) && of(p.1).is_some_and(|q| q.2 == p.2);
+    all.iter().filter(own).map(|p| p.0).collect()
+}
+
 /// Whether a program runs. Listing every process takes milliseconds, so once found it is watched
 /// through its handle, which takes microseconds.
 fn process(name: &str, held: &mut Option<HANDLE>) -> Values {

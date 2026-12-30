@@ -61,6 +61,8 @@ pub enum Note {
     Named(isize, String, String),
     /// Something was copied.
     Copied,
+    /// A program was ended, and its icon in the tray with it.
+    Ended,
     /// Words of the shell for a moment.
     Hint(crate::notices::Notice),
     /// How small a window may become.

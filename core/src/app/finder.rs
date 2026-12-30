@@ -565,12 +565,15 @@ impl App {
         let Some(row) = self.field.rows.get(i) else { return };
         match &row.act {
             Act::App(n) => {
-                let id = self.catalog.apps[*n].id.clone();
-                let program = self.catalog.program(*n);
+                let n = *n;
+                let id = self.catalog.apps[n].id.clone();
+                let program = self.catalog.program(n).to_string();
                 if reveal && !admin && !program.is_empty() {
                     helper::open(&format!("reveal:{program}"));
+                } else if !admin && self.reach(n) {
+                    self.catalog.used(&id);
                 } else {
-                    let target = if admin && !program.is_empty() { program.into() } else { Catalog::target(&id) };
+                    let target = if admin && !program.is_empty() { program } else { Catalog::target(&id) };
                     helper::open(&if admin { format!("admin:{target}") } else { target });
                     self.catalog.used(&id);
                 }

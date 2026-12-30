@@ -113,7 +113,11 @@ impl Hidden {
     }
 
     fn start(&self, args: &str) -> PROCESS_INFORMATION {
-        let line = format!("\"{}\" {args} --config \"{}\"", env!("CARGO_BIN_EXE_tileshell"), self.dir.display());
+        self.run(&format!("\"{}\" {args} --config \"{}\"", env!("CARGO_BIN_EXE_tileshell"), self.dir.display()))
+    }
+
+    /// Starts any program on the hidden desktop.
+    fn run(&self, line: &str) -> PROCESS_INFORMATION {
         let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
         let mut desktop: Vec<u16> = self.name.encode_utf16().chain([0]).collect();
         let s = STARTUPINFOW {
@@ -129,7 +133,7 @@ impl Hidden {
                 None,
                 None,
                 false,
-                DETACHED_PROCESS,
+                CREATE_NO_WINDOW,
                 None,
                 None,
                 &s,
@@ -609,6 +613,86 @@ fn windows_come_back_after_a_restart() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(unsafe { WaitForSingleObject(shell.hProcess, 0) }, WAIT_TIMEOUT);
     assert!(!d.state().is_empty());
+}
+
+/// A program with nothing but an icon in the tray is opened, quit and force quit from there.
+#[test]
+fn a_program_in_the_tray_is_opened_and_ended() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let d = Hidden::new();
+    std::fs::write(d.dir.join("layout.lua"), "return { center = {'pilot'} }").unwrap();
+    // A click on its panel does with the first icon whatever page it was opened on.
+    std::fs::write(
+        d.dir.join("widgets/pilot.lua"),
+        "local tray, what = source.tray(), nil
+        return { view = function() return text(tray.count or 0) end, panel = { width = 300, view = function(page)
+            what = page or what
+            local i = (tray.list or {})[1]
+            return { row { height = 200, fill = 'fill', text(i and i.quits and not i.admin and i.name or 'none'),
+                on_click = function() action.tray(i.id, what ~= 'open' and what or nil) end } }
+        end } }",
+    )
+    .unwrap();
+    let (script, heard) = (d.dir.join("icon.ps1"), d.dir.join("heard.txt"));
+    std::fs::write(
+        &script,
+        format!(
+            "Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $i = New-Object System.Windows.Forms.NotifyIcon
+            $i.Icon = [System.Drawing.SystemIcons]::Information; $i.Text = 'a test'; $i.Visible = $true
+            $i.add_MouseUp({{ Add-Content '{}' $_.Button }})
+            [System.Windows.Forms.Application]::Run()",
+            heard.display()
+        ),
+    )
+    .unwrap();
+    unsafe { std::env::set_var("TILESHELL_CACHE", d.dir.join("cache")) };
+    d.live();
+    std::thread::sleep(Duration::from_millis(700));
+    let icons = || {
+        let file = d.dir.join("tray.txt");
+        let _ = std::fs::remove_file(&file);
+        d.tell(&format!("state {}", file.display()));
+        std::thread::sleep(Duration::from_millis(60));
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        text.lines().filter(|l| l.starts_with("tray ") && l.contains("\"a test\"")).count()
+    };
+    let until = |what: &str, ok: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !ok() {
+            assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        start.elapsed()
+    };
+    let program = || {
+        let p =
+            d.run(&format!("powershell.exe -NoProfile -Sta -ExecutionPolicy Bypass -File \"{}\"", script.display()));
+        until("its icon arrives", &|| icons() == 1);
+        p
+    };
+    let choose = |what: &str| {
+        d.tell(&format!("page pilot {what}"));
+        std::thread::sleep(Duration::from_millis(400));
+        let panel = d.shell_windows().into_iter().map(|h| real(h.0 as isize).1).find(|r| r[2] < 900 && r[3] > 200);
+        let r = panel.expect("the panel is open");
+        d.press((r[0] + r[2] / 2, r[1] + r[3] / 2), WM_LBUTTONUP);
+    };
+    let ended = |p: &PROCESS_INFORMATION| unsafe { WaitForSingleObject(p.hProcess, 0) }.0 == 0;
+
+    let p = program();
+    choose("open");
+    until("a click reaches it", &|| std::fs::read_to_string(&heard).is_ok_and(|t| t.contains("Left")));
+    assert!(!ended(&p));
+    choose("quit");
+    until("it quits", &|| ended(&p));
+    until("its icon goes", &|| icons() == 0);
+
+    let p = program();
+    choose("force");
+    let took = until("it is force quit", &|| ended(&p));
+    assert!(took < Duration::from_secs(2), "force quitting took {took:?}");
+    until("its icon goes", &|| icons() == 0);
 }
 
 #[test]

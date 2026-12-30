@@ -17,9 +17,10 @@ use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Power::SetSuspendState;
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
-use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 
 pub fn cache() -> PathBuf {
@@ -57,6 +58,33 @@ pub fn open(target: &str) {
         let _ = AllowSetForegroundWindow(u32::MAX);
     }
     let _ = me(&["open", target]).creation_flags(CREATE_NO_WINDOW.0).spawn();
+}
+
+/// Ends programs that run as administrator, and starts one `again` when that is not empty. Windows asks the user first.
+pub fn end(again: String, pids: Vec<u32>) {
+    // Lets the question come to the front.
+    let _ = unsafe { AllowSetForegroundWindow(u32::MAX) };
+    let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+    let args: Vec<&str> = ["end", &again].into_iter().chain(pids.iter().map(String::as_str)).collect();
+    let _ = me(&args).spawn();
+}
+
+/// What has to run as administrator for that: Windows' own programs, by their whole path, so that the question names them.
+fn ending(system: &str, again: &str, pids: &[u32]) -> Option<(String, String)> {
+    let list: String = pids.iter().map(|p| format!(" /pid {p}")).collect();
+    if again.is_empty() {
+        return Some((format!(r"{system}\taskkill.exe"), format!("/f{list}")));
+    }
+    // Between quotes only these two mean something to the command line.
+    if pids.is_empty() || again.contains(['"', '%']) {
+        return None;
+    }
+    let folder = again.rsplit_once('\\')?.0;
+    // The wait lets go of what the old one held.
+    let line = format!(
+        r#""{system}\taskkill.exe" /f{list} & "{system}\ping.exe" -n 2 127.0.0.1 & start "" /d "{folder}" "{again}""#
+    );
+    Some((format!(r"{system}\cmd.exe"), format!("/d /s /c \"{line}\"")))
 }
 
 /// The variables a program would get that Windows itself starts now. The shell's own are from when it was started, and an
@@ -630,6 +658,25 @@ pub fn main(args: &[String]) -> Option<i32> {
                 environment().into_iter().for_each(|(k, v)| std::env::set_var(k, v));
                 ok(start(a(1)))
             }
+            "end" => {
+                let mut pids: Vec<u32> = args[2..].iter().filter_map(|p| p.parse().ok()).collect();
+                pids.extend(crate::sources::kin(&pids));
+                let mut system = [0u16; 260];
+                let n = GetSystemDirectoryW(Some(&mut system)) as usize;
+                let Some((file, words)) = ending(&String::from_utf16_lossy(&system[..n]), a(1), &pids) else {
+                    return Some(1);
+                };
+                let (file, words) = (HSTRING::from(file), HSTRING::from(words));
+                ok(ShellExecuteExW(&mut SHELLEXECUTEINFOW {
+                    cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                    fMask: SEE_MASK_NOASYNC,
+                    nShow: SW_HIDE.0,
+                    lpVerb: w!("runas"),
+                    lpFile: PCWSTR(file.as_ptr()),
+                    lpParameters: PCWSTR(words.as_ptr()),
+                    ..Default::default()
+                }))
+            }
             "decode" => {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 let side = a(3).parse().unwrap_or(104);
@@ -770,4 +817,21 @@ pub fn mark(v: &impl std::hash::Hash) -> u64 {
     let mut h = DefaultHasher::new();
     v.hash(&mut h);
     h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_runs_as_administrator_is_ended_by_windows_own_programs() {
+        let (file, words) = ending(r"C:\Windows\system32", "", &[12, 34]).unwrap();
+        assert_eq!((file.as_str(), words.as_str()), (r"C:\Windows\system32\taskkill.exe", "/f /pid 12 /pid 34"));
+        let (file, words) = ending(r"C:\Windows\system32", r"C:\Some App\it & more.exe", &[12]).unwrap();
+        assert_eq!(file, r"C:\Windows\system32\cmd.exe");
+        assert!(words.ends_with(r#"& start "" /d "C:\Some App" "C:\Some App\it & more.exe"""#), "{words}");
+        // A name that would mean something else to the command line is not passed on.
+        assert!(ending("", r"C:\%TEMP%\a.exe", &[1]).is_none());
+        assert!(ending("", "C:\\a\" & b.exe", &[1]).is_none());
+    }
 }

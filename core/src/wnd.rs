@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::StationsAndDesktops::*;
@@ -256,6 +257,31 @@ pub fn path(pid: u32) -> Option<String> {
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).is_ok();
         let _ = CloseHandle(p);
         ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
+    }
+}
+
+/// Whether a program runs as administrator while the shell does not. Windows then keeps nearly everything from it that others
+/// send, also what a second copy of itself says before it goes.
+pub fn above(pid: u32) -> bool {
+    /// Also true when Windows does not even let us ask.
+    unsafe fn raised(process: HANDLE) -> bool {
+        unsafe {
+            let mut token = HANDLE::default();
+            if let Err(e) = OpenProcessToken(process, TOKEN_QUERY, &mut token) {
+                return e.code() == ERROR_ACCESS_DENIED.to_hresult();
+            }
+            let (mut t, mut n) = (TOKEN_ELEVATION::default(), 0);
+            let size = size_of::<TOKEN_ELEVATION>() as u32;
+            let ok = GetTokenInformation(token, TokenElevation, Some((&raw mut t).cast()), size, &mut n).is_ok();
+            let _ = CloseHandle(token);
+            ok && t.TokenIsElevated != 0
+        }
+    }
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let out = raised(p) && !raised(GetCurrentProcess());
+        let _ = CloseHandle(p);
+        out
     }
 }
 

@@ -5,6 +5,10 @@ What a user notices, newest first. The form is that of [Keep a Changelog](https:
 
 ## [Unreleased]
 
+- The programs in the background can be restarted, quit and force quit: right-click one in the tray's list. For one that runs as
+  administrator Windows asks first.
+- An app that runs as administrator with only an icon in the tray, such as Handy, opens its window from search, the dock and shortcuts.
+
 ## [0.2.1] - 2026-12-30
 
 - A new look for the Alt+Tab list: large live previews in the shape of their windows, sized to the monitor and also of windows on other

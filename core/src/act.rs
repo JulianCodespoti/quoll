@@ -42,6 +42,8 @@ pub enum Ask {
     Notice(String, f64),
     /// Something to do with an app on the dock: what, and its key.
     App(String, String),
+    /// Ends the program behind an icon in the tray: how, and the icon.
+    Quit(&'static str, String),
 }
 
 fn ask(a: Ask) {
@@ -179,6 +181,17 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
     t.set(
         "tray",
         lua.create_function(|_, (id, what): (String, Option<String>)| {
+            let how = match what.as_deref() {
+                None | Some("menu") => None,
+                Some("quit") => Some("Quit"),
+                Some("restart") => Some("Restart"),
+                Some("force") => Some("Force quit"),
+                Some(w) => return Err(mlua::Error::runtime(format!("tray {w:?}: use menu, quit, restart or force"))),
+            };
+            if let Some(how) = how {
+                ask(Ask::Quit(how, id));
+                return Ok(());
+            }
             // Its menu or window wants the keyboard.
             let owner = id
                 .split(':')

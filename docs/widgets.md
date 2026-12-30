@@ -161,7 +161,7 @@ Fields are `nil` until the first value arrives, and stay so on a PC without the 
 | `source.headset()` | `present`, `on`, `level`, `charging` of the HyperX Cloud III S; asked every two minutes (`headset.rs`) |
 | `source.notices()` | `list` of `{ id, app, title, body, at, icon, ours }`, `unseen`, `quiet`, `muted` (names of apps) |
 | `source.displays()` | `list` of `{ id, name, link, on, main, virtual, x, y, width, height, hz, turn, scale, hdr, modes, light, contrast, picture, ... }`, those that are off last; `saved` arrangements; `trial`, until when a change waits for "keep" (unix seconds); `error` (`displays.rs`) |
-| `source.tray()` | `count`, `list` of `{ id, name, icon }` |
+| `source.tray()` | `count`, `list` of `{ id, name, icon, admin, quits }`; `admin` when it runs as administrator, `quits` when it is a program that can be ended |
 | `source.process { name = "x.exe", every = 10 }` | `running` |
 | `source.ping { host = "laptop", every = 60 }` | `up`, `ms` |
 | `source.http { url = "https://...", every = 600 }` | `ok`, `status`, `body`, `json` (a table when the body is JSON) |
@@ -177,7 +177,7 @@ Use a source made for the job before `command`: starting a program costs a thous
 `action.set_volume(percent)`, `action.step_volume(by)`, `action.toggle_mute()`, `action.toggle_mic()`,
 `action.use_output(id)`, `action.set_app_volume(id, percent)`, `action.media("toggle" | "next" | "previous")`,
 `action.bluetooth(on)`, `action.wifi(on)`, `action.wifi_scan()`, `action.wifi_join(name)`, `action.wifi_leave()`,
-`action.tray(id, "menu" or nil)`, `action.agent(pane)` (shows its tab; without a pane, looks again), `action.ask_agent(words, folder, program)`,
+`action.tray(id)` opens it, with `"menu"` it shows its own menu, and `"quit"`, `"restart"` and `"force"` end the program, `action.agent(pane)` (shows its tab; without a pane, looks again), `action.ask_agent(words, folder, program)`,
 `action.screenshot("copy" | "delete", path)`, `action.window_menu(id)`, `action.app("new" | "pin" | "unpin" | "quit", key)` (for the dock's menu), `action.show_volume()`, `action.notify(title, text)`,
 `action.notice("open" | "dismiss" | "mute" | "clear" | "quiet", id)`, `action.close_apps { "code" }` (asks all but
 these to close), `action.screens("only", "DELL")` and `action.screens("all")`,
